@@ -1,19 +1,25 @@
 # HSFilePath for this repo: hAP lite = "hotspot" (hex/hAP-ax use "flash/hotspot").
 :local HSFilePath "hotspot";
-
-# --- # Get User Data -------------------------------------------------------
+# --- # Get User Data ---
 :local aUsrNote [/ip hotspot user get $user comment];
+/ip hotspot user set [find name=$user] comment="";
 :local aUsrNote [:toarray $aUsrNote];
-:local iUsrTime [:totime ($aUsrNote->0)];
-:local iSaleAmt [:tonum ($aUsrNote->1)];
-:local iExtCode ($aUsrNote->2);
-:local iVdoName ($aUsrNote->3);
+:local iUsrTime 0;
+:local iSaleAmt 0;
+:local iExtCode 0;
+:local iVdoName "";
+:do {
+  :set iUsrTime [:totime ($aUsrNote->0)];
+  :set iSaleAmt [:tonum ($aUsrNote->1)];
+  :set iExtCode ($aUsrNote->2);
+  :set iVdoName ($aUsrNote->3);
+} on-error={};
 :local iTimeMin [/ip hotspot user get $user limit-uptime];
 :local iUserReg [/system scheduler find name=$user];
 
-# --- # Check User Data -----------------------------------------------------
-:if (($iTimeMin>0) and ($iUsrTime>=0) and (($iUserReg="") or ($iExtCode=1))) do={
-  /ip hotspot user set $user comment="";
+# --- # Check User Data ---
+# FIX: validity must be >0. expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler.
+:if (($iTimeMin>0) and ($iUsrTime>0) and (($iUserReg="") or ($iExtCode=1))) do={
   :local iFileMac;
   :local mac $"mac-address";
   :for i from=0 to=([:len $mac] - 1) do={
@@ -21,43 +27,51 @@
     :if ($chr = ":") do={ :set $chr "" }
     :set iFileMac ($iFileMac . $chr)
   }
-# --- # Extend User ---------------------------------------------------------
+  # --- # Extend User ---
   :if (($iUserReg!="") and ($iExtCode=1)) do={
     :local iTimeInt [/system scheduler get $user interval];
     :set iTimeInt ($iTimeInt+$iUsrTime);
-    :if ($iTimeMin>$iTimeInt) do={ :set iTimeInt ($iTimeMin+$iUsrTime) };
-    /system scheduler set $user interval=$iTimeInt;
+    :if ($iTimeMin>$iTimeInt) do={ :set iTimeInt $iTimeMin };
+    # re-write start-date/start-time so next-run recomputes (interval alone won't move it)
+    :local sdBeg [/system scheduler get $user start-date];
+    :local stBeg [/system scheduler get $user start-time];
+    /system scheduler set $user interval=$iTimeInt start-date=$sdBeg start-time=$stBeg;
   }
-# --- # ADD User ------------------------------------------------------------
+  # --- # ADD User ---
   :local iDateBeg [/system clock get date];
   :local iTimeBeg [/system clock get time];
   :if ($iUserReg="") do={
     :local iTimeInt $iUsrTime;
     :if ($iTimeMin>$iUsrTime) do={ :set iTimeInt ($iTimeMin+$iUsrTime) };
+    # scheduler removes the session, cookie, itself and the session file.
+    # "/ip hotspot user remove" is intentionally GONE -> voucher/code stays reusable.
     :do { /system scheduler add name="$user" interval=$iTimeInt \
       start-date=$iDateBeg start-time=$iTimeBeg disable=no \
       policy=ftp,read,write \
-      on-event=("/ip hotspot user remove [find name=$user];\r\n".\
-                "/ip hotspot active remove [find user=$user];\r\n".\
+      on-event=("/ip hotspot active remove [find user=$user];\r\n".\
                 "/ip hotspot cookie remove [find user=$user];\r\n".\
                 "/system scheduler remove [find name=$user];\r\n".\
                 ":do {/file remove \"$HSFilePath/data/$iFileMac.txt\"} on-error={};\r\n")
     } on-error={ log error "( $user ) /system scheduler add => ERROR ADD!" };
     :local x 10;:while (($x>0) and ([/system scheduler find name="$user"]="")) do={:set x ($x-1);:delay 1s};
   };
-# --- # Save Data File ------------------------------------------------------
+  # --- # Save Data File ---
   :if ([/file find name="$HSFilePath/data"]="") do={
-    :do {/tool fetch dst-path=("$HSFilePath/data/.") url="https://127.0.0.1/"} on-error={ };
+    :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
+    :local mkWait 3;
+    :while (($mkWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set mkWait ($mkWait-1); :delay 1s };
+    :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
   }
   :local iValidUntil [/system scheduler get $user next-run];
   :if ([/system scheduler find name=$user]!="") do={
     /file print file="$HSFilePath/data/$iFileMac.txt" where name="dummyfile";
     :local x 10;:while (($x>0) and ([/file find name="$HSFilePath/data/$iFileMac.txt"]="")) do={:set x ($x-1);:delay 1s};
     /file set "$HSFilePath/data/$iFileMac.txt" contents="$user#$iValidUntil";
-    :log info ("On-Login(" . $user . "): mac=[" . $iFileMac . "] dir=" . $HSFilePath . " time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
+    :log info ("On-Login(" . $user . "): mac=[" . $iFileMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
   }
 };
 
+# --- # Session file for non-expiry / Winbox-made vouchers (no scheduler) ---
 :if (($iTimeMin>0) and ($iUserReg="")) do={
   :local mac $"mac-address";
   :local macNoCol "";
@@ -69,13 +83,14 @@
   :local jfSess ($HSFilePath . "/data/" . $macNoCol . ".txt");
   :if ([:len [/file find name=$jfSess]]=0) do={
     :if ([/file find name="$HSFilePath/data"]="") do={
-      :do {/tool fetch dst-path=("$HSFilePath/data/.") url="https://127.0.0.1/"} on-error={ };
+      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
+      :local mkWait 3;
+      :while (($mkWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set mkWait ($mkWait-1); :delay 1s };
+      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
     }
     /file print file="$jfSess" where name="dummyfile";
     :local x 10;:while (($x>0) and ([/file find name="$jfSess"]="")) do={:set x ($x-1);:delay 1s};
-    :local jfEnd [/system clock get time];
-    :set jfEnd ($jfEnd + [:totime $iTimeMin]);
-    /file set "$jfSess" contents=("$user#$jfEnd");
-    :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfSess . "] valid=[" . $jfEnd . "]");
+    /file set "$jfSess" contents=("$user#none");
+    :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfSess . "] valid=[none]");
   }
 }
