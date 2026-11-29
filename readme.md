@@ -16,16 +16,17 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 
 | File / Folder | Purpose |
 |---|---|
-| `*.html` | Hotspot portal pages served by MikroTik |
+| `hotspot/` | Everything that goes into the MikroTik hotspot HTML folder |
+| `hotspot/*.html` | Hotspot portal pages served by MikroTik |
+| `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
+| `hotspot/assets/` | Images, CSS, and static resources |
 | `juanfi-setup.rsc` | RouterOS script for JuanFi setup |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts executed on hotspot login/logout |
-| `api.json` / `settings.json` | Portal configuration |
-| `assets/` | Images, CSS, and static resources |
 
 ## Quick Setup
 
 1. Clone or download this repository.
-2. Upload the portal files to your MikroTik hotspot HTML directory.
+2. Upload the contents of `hotspot/` to your MikroTik hotspot HTML directory.
 3. Run/import `juanfi-setup.rsc` to apply the required settings.
 4. Set your hotspot to use the custom HTML directory.
 5. Connect to your hotspot SSID and test the portal.
