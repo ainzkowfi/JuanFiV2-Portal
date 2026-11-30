@@ -17,16 +17,31 @@
 :local iTimeMin [/ip hotspot user get $user limit-uptime];
 :local iUserReg [/system scheduler find name=$user];
 
-# --- # Check User Data ---
-# FIX: validity must be >0. expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler.
+# --- # This phone's record ---
+# data/<mac>.txt holds "<code>#<valid-until>" (or "<code>#none") and is the
+# only thing the portal can read, so every branch below keeps it in step with
+# the scheduler. Computed once here because all of them need it.
+:local jfMac "";
+:local mac $"mac-address";
+:for i from=0 to=([:len $mac] - 1) do={
+  :local chr [:pick $mac $i]
+  :if ($chr = ":") do={ :set $chr "" }
+  :set jfMac ($jfMac . $chr)
+}
+:local jfFile ($HSFilePath . "/data/" . $jfMac . ".txt");
+# Every scheduler this script creates runs the same event: end the session,
+# drop its cookie, remove itself and the record -- never the voucher user, so
+# the code stays reusable.
+:local jfEvent ("/ip hotspot active remove [find user=$user];\r\n" . \
+  "/ip hotspot cookie remove [find user=$user];\r\n" . \
+  "/system scheduler remove [find name=$user];\r\n" . \
+  ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n")
+
+# --- # Purchased time: create or extend the validity scheduler ---
+# FIX: validity must be >0, and only a live sale comment may start a countdown.
+# expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler. limit-uptime alone is
+# deliberately not enough: deleting a session's scheduler must never restart it.
 :if (($iTimeMin>0) and ($iUsrTime>0) and (($iUserReg="") or ($iExtCode=1))) do={
-  :local iFileMac;
-  :local mac $"mac-address";
-  :for i from=0 to=([:len $mac] - 1) do={
-    :local chr [:pick $mac $i]
-    :if ($chr = ":") do={ :set $chr "" }
-    :set iFileMac ($iFileMac . $chr)
-  }
   # --- # Extend User ---
   :if (($iUserReg!="") and ($iExtCode=1)) do={
     :local iTimeInt [/system scheduler get $user interval];
@@ -43,84 +58,96 @@
   :if ($iUserReg="") do={
     :local iTimeInt $iUsrTime;
     :if ($iTimeMin>$iUsrTime) do={ :set iTimeInt ($iTimeMin+$iUsrTime) };
-    # scheduler removes the session, cookie, itself and the session file.
-    # "/ip hotspot user remove" is intentionally GONE -> voucher/code stays reusable.
     :do { /system scheduler add name="$user" interval=$iTimeInt \
       start-date=$iDateBeg start-time=$iTimeBeg disable=no \
-      policy=ftp,read,write \
-      on-event=("/ip hotspot active remove [find user=$user];\r\n".\
-                "/ip hotspot cookie remove [find user=$user];\r\n".\
-                "/system scheduler remove [find name=$user];\r\n".\
-                ":do {/file remove \"$HSFilePath/data/$iFileMac.txt\"} on-error={};\r\n")
+      policy=ftp,read,write on-event=$jfEvent
     } on-error={ log error "( $user ) /system scheduler add => ERROR ADD!" };
     :local x 10;:while (($x>0) and ([/system scheduler find name="$user"]="")) do={:set x ($x-1);:delay 1s};
   };
   # --- # Save Data File ---
-  :if ([/file find name="$HSFilePath/data"]="") do={
-    :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-    :local mkWait 3;
-    :while (($mkWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set mkWait ($mkWait-1); :delay 1s };
-    :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
-  }
-  :local iValidUntil [/system scheduler get $user next-run];
   :if ([/system scheduler find name=$user]!="") do={
-    /file print file="$HSFilePath/data/$iFileMac.txt" where name="dummyfile";
-    :local x 10;:while (($x>0) and ([/file find name="$HSFilePath/data/$iFileMac.txt"]="")) do={:set x ($x-1);:delay 1s};
-    /file set "$HSFilePath/data/$iFileMac.txt" contents="$user#$iValidUntil";
-    :log info ("On-Login(" . $user . "): mac=[" . $iFileMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
-  }
-};
-
-# --- # Session file for non-expiry / Winbox-made vouchers (no scheduler) ---
-:if (($iTimeMin>0) and ($iUserReg="")) do={
-  :local mac $"mac-address";
-  :local macNoCol "";
-  :for i from=0 to=([:len $mac] - 1) do={
-    :local chr [:pick $mac $i]
-    :if ($chr = ":") do={ :set $chr "" }
-    :set macNoCol ($macNoCol . $chr)
-  }
-  :local jfSess ($HSFilePath . "/data/" . $macNoCol . ".txt");
-  :if ([:len [/file find name=$jfSess]]=0) do={
     :if ([/file find name="$HSFilePath/data"]="") do={
       :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
       :local mkWait 3;
       :while (($mkWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set mkWait ($mkWait-1); :delay 1s };
       :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
     }
-    /file print file="$jfSess" where name="dummyfile";
-    :local x 10;:while (($x>0) and ([/file find name="$jfSess"]="")) do={:set x ($x-1);:delay 1s};
-    /file set "$jfSess" contents=("$user#none");
-    :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfSess . "] valid=[none]");
+    :local iValidUntil [/system scheduler get $user next-run];
+    /file print file="$jfFile" where name="dummyfile";
+    :local x 10;:while (($x>0) and ([/file find name="$jfFile"]="")) do={:set x ($x-1);:delay 1s};
+    /file set "$jfFile" contents=("$user#" . $iValidUntil);
+    :log info ("On-Login(" . $user . "): mac=[" . $jfMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
+  }
+};
+
+# --- # Scheduler exists but its record is gone: rebuild the record ---
+# data/<mac>.txt can be deleted by hand, or lost to a failed write. The
+# scheduler is still the authority, so put its next-run back without touching
+# the interval or adding time.
+:if ([/system scheduler find name=$user]!="") do={
+  :if ([:len [/file find name=$jfFile]]=0) do={
+    :if ([/file find name="$HSFilePath/data"]="") do={
+      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
+      :local hWait 3;
+      :while (($hWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set hWait ($hWait-1); :delay 1s };
+      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
+    }
+    /file print file="$jfFile" where name="dummyfile";
+    :local hTry 10;
+    :while (($hTry>0) and ([/file find name="$jfFile"]="")) do={ :set hTry ($hTry-1); :delay 1s };
+    :do { /file set "$jfFile" contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file rebuild failed") };
+    :if ([:len [/file find name=$jfFile]]>0) do={ :log info ("On-Login(" . $user . "): rebuilt session file [" . $jfFile . "]") };
   }
 }
 
-# --- # Heal a missing session file ---
-# data/<mac>.txt can be deleted by hand, or lost to a failed write. That used
-# to be permanent: the first block only writes when a scheduler is created or
-# extended, so the next login skipped the file and the portal could only show a
-# dash. The scheduler is still the authority, so rebuild its next-run record
-# without touching the interval or adding time.
-:if ($iUserReg != "") do={
-  :local hMac $"mac-address";
-  :local hNoCol "";
-  :for i from=0 to=([:len $hMac] - 1) do={
-    :local chr [:pick $hMac $i]
-    :if ($chr = ":") do={ :set $chr "" }
-    :set hNoCol ($hNoCol . $chr)
-  }
-  :local hFile ($HSFilePath . "/data/" . $hNoCol . ".txt");
-  :if ([:len [/file find name=$hFile]] = 0) do={
-    :if ([/file find name="$HSFilePath/data"] = "") do={
-      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-      :local hWait 3;
-      :while (($hWait > 0) and ([/file find name=("$HSFilePath/data/.keep")] = "")) do={ :set hWait ($hWait - 1); :delay 1s };
-      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
+# --- # Record exists but its scheduler is gone: rebuild the scheduler ---
+# Deleting the scheduler by hand used to leave the code without any expiry. The
+# record still names the moment the session runs out, so a one-shot scheduler
+# (interval defaults to 0s -> it runs once) is set on that same date and time.
+# Only the record that belongs to this code is trusted: a phone can still hold
+# a neighbour's file.
+:if (([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]>0)) do={
+  :do {
+    :local jfRec [/file get "$jfFile" contents];
+    :local jfH [:find $jfRec "#"];
+    :local jfU [:pick $jfRec 0 $jfH];
+    :local jfV [:pick $jfRec ($jfH+1) [:len $jfRec]];
+    :if (($jfU=$user) and ($jfV!="none") and ([:len $jfV]>8)) do={
+      :local jfSp [:find $jfV " "];
+      :local jfD [:pick $jfV 0 $jfSp];
+      :local jfT [:pick $jfV ($jfSp+1) [:len $jfV]];
+      # ROS7 records "2026-11-30" (complete), ROS6 records "nov/30" (no year).
+      :if ([:len $jfD]<8) do={
+        :local jfNow [/system clock get date];
+        :local jfY [:pick $jfNow 0 4];
+        :if ([:len $jfNow]>10) do={ :set jfY [:pick $jfNow 7 11] };
+        # A record dated jan/feb read in nov/dec belongs to the next year.
+        :local jfOrd "jan feb mar apr may jun jul aug sep oct nov dec";
+        :local jfPosD [:find $jfOrd [:pick $jfD 0 3]];
+        :local jfPosN [:find $jfOrd [:pick $jfNow 0 3]];
+        :if (($jfPosD<$jfPosN) and ((((44-$jfPosN)/4)+($jfPosD/4))<=3)) do={ :set jfY ([:tonum $jfY]+1) };
+        :set jfD ($jfD . "/" . $jfY);
+      }
+      /system scheduler add name="$user" start-date=$jfD start-time=$jfT \
+        disable=no policy=ftp,read,write on-event=$jfEvent
+      :log info ("On-Login(" . $user . "): rebuilt scheduler from [" . $jfFile . "] until=[" . $jfD . " " . $jfT . "]")
     }
-    /file print file=$hFile where name="dummyfile";
-    :local hTry 10;
-    :while (($hTry > 0) and ([/file find name=$hFile] = "")) do={ :set hTry ($hTry - 1); :delay 1s };
-    :do { /file set $hFile contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file heal failed") };
-    :if ([:len [/file find name=$hFile]] > 0) do={ :log info ("On-Login(" . $user . "): healed session file [" . $hFile . "]") };
+  } on-error={ :log warning ("On-Login(" . $user . "): scheduler rebuild from [" . $jfFile . "] failed") }
+}
+
+# --- # Neither exists: the session is unlimited, so record exactly that ---
+# A code made in Winbox has no sale comment, and a session whose scheduler and
+# record were both deleted has already spent its comment at the first login.
+# Neither may invent a scheduler: "none" is written and no countdown starts.
+:if (($iTimeMin>0) and ([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]=0)) do={
+  :if ([/file find name="$HSFilePath/data"]="") do={
+    :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
+    :local nWait 3;
+    :while (($nWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set nWait ($nWait-1); :delay 1s };
+    :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
   }
+  /file print file="$jfFile" where name="dummyfile";
+  :local x 10;:while (($x>0) and ([/file find name="$jfFile"]="")) do={:set x ($x-1);:delay 1s};
+  /file set "$jfFile" contents=("$user#none");
+  :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfFile . "] valid=[none]");
 }

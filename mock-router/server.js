@@ -62,12 +62,12 @@ function defaultState() {
       { name: "P20", price: 20, time: 140, expiry: 2880 }
     ],
     // code -> minutes of validity. AUTO_USER creates these on first login.
-    // An optional comment ("1d#5#0#NETBRO") is what OnLogin.txt reads for the
-    // purchased time and the extension flag; without one the code thinks its
-    // whole validity was purchased.
+    // The comment ("1d#5#0#NETBRO") is what OnLogin.txt reads for the purchased
+    // time and the extension flag; only a live comment may start or extend a
+    // countdown, and the first login consumes it.
     users: {
-      "VC123456": { minutes: 60 },
-      "VC654321": { minutes: 240 }
+      "VC123456": { minutes: 60, comment: "60m#5#0#MOCK" },
+      "VC654321": { minutes: 240, comment: "240m#20#0#MOCK" }
     },
     // code -> { intervalMin, startedAt }: the validity scheduler OnLogin.txt
     // creates. Persisted so a mock restart does not forget a live expiry.
@@ -375,6 +375,8 @@ function mockPage() {
     "<button onclick=\"go('/mock/voucher?minutes=1440')\">new 1 day code</button>",
     "<h3>Session</h3>",
     "<button onclick=\"go('/mock/logout')\">end my session</button>",
+    "<button onclick=\"go('/mock/deletefile')\">delete my session file</button>",
+    "<button onclick=\"go('/mock/deletescheduler')\">delete my scheduler</button>",
     "<button onclick=\"go('/mock/reset')\">reset mock state</button>",
     "<button onclick=\"load()\">refresh state</button>",
     "<pre id='out'>loading…</pre>",
@@ -438,6 +440,15 @@ const server = http.createServer(function (req, res) {
     // exactly the state the heal branch in OnLogin.txt is there for.
     removeDataFile(mac);
     return text(res, "deleted " + macNoColon(mac) + ".txt");
+  }
+  if (p === "/mock/deletescheduler") {
+    // Simulate deleting a validity scheduler by hand. The session file stays,
+    // which is exactly the state the rebuild branch in OnLogin.txt is for.
+    const who = u.searchParams.get("user") ||
+      (sessions.get(mac) ? sessions.get(mac).user : "");
+    const gone = !!(who && state.schedulers[who]);
+    if (gone) { delete state.schedulers[who]; saveState(); }
+    return text(res, (gone ? "deleted scheduler " : "no scheduler for ") + (who || mac));
   }
   if (p === "/mock/session") {
     const s = liveSession(mac);
@@ -571,21 +582,29 @@ const server = http.createServer(function (req, res) {
         return redirect(res, "/login?error=" + encodeURIComponent(msg));
       }
       const rec = ensureUser(code, DEFAULT_MINUTES);
+      // A code typed on the login page models one the vendo just sold: it
+      // carries a purchase comment until this login consumes it.
+      if (!known && AUTO_USER && !rec.comment) {
+        rec.comment = DEFAULT_MINUTES + "m#0#0#MOCK";
+      }
       const parsed = parseInt(rec.minutes, 10);
       const limitMin = isFinite(parsed) ? parsed : DEFAULT_MINUTES;
       const comment = routeros.parseComment(rec.comment);
+      // OnLogin.txt blanks the comment before it branches, so a sale is never
+      // counted twice and a wiped code cannot restart from limit-uptime.
+      if (rec.comment) { rec.comment = ""; saveState(); }
       const hasScheduler = !!state.schedulers[code];
       // Run the same branch OnLogin.txt would: the file contents, whether a
       // scheduler is created, and how much time the code is credited with.
       const sim = routeros.onLogin({
         user: code,
         limitUptimeMin: limitMin,
-        usrTimeMin: comment ? comment.usrTimeMin : limitMin,
+        usrTimeMin: comment ? comment.usrTimeMin : 0,
         extCode: comment ? comment.extCode : 0,
         hasScheduler: hasScheduler,
         schedulerIntervalMin: hasScheduler ? state.schedulers[code].intervalMin : 0,
         schedulerStartedAtMs: hasScheduler ? state.schedulers[code].startedAt : 0,
-        fileExists: !!readDataFile(mac),
+        fileContents: readDataFile(mac),
         nowMs: Date.now()
       });
       if (sim.scheduler) {

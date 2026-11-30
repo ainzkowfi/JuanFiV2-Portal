@@ -56,6 +56,57 @@ function minutes(value) {
   return isFinite(n) && n > 0 ? n : 0;
 }
 
+// RouterOS next-run text back to milliseconds. "nov/30 01:16:07" carries no
+// year, so the nearest plausible one is used, the same choice core.js makes
+// (a code is never a year out). "2026-11-30 01:16:07" is taken as written.
+function parseRosTime(text, nowMs) {
+  const s = String(text == null ? "" : text).trim();
+  const parts = s.split(/\s+/);
+  if (parts.length < 2) { return null; }
+  const t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(parts[1]);
+  if (!t) { return null; }
+  const hh = parseInt(t[1], 10);
+  const mi = parseInt(t[2], 10);
+  const se = t[3] ? parseInt(t[3], 10) : 0;
+  let year = null;
+  let month = -1;
+  let day = 0;
+  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(parts[0]);
+  if (m) {
+    year = parseInt(m[1], 10);
+    month = parseInt(m[2], 10) - 1;
+    day = parseInt(m[3], 10);
+  } else {
+    m = /^([a-z]{3})\/(\d{1,2})(?:\/(\d{4}))?$/i.exec(parts[0]);
+    if (!m) { return null; }
+    month = MONTHS.indexOf(m[1].toLowerCase());
+    if (month < 0) { return null; }
+    day = parseInt(m[2], 10);
+    if (m[3]) { year = parseInt(m[3], 10); }
+  }
+  if (month < 0 || day < 1 || day > 31) { return null; }
+  const now = nowMs == null ? Date.now() : Number(nowMs);
+  if (year == null) {
+    const base = new Date(now).getFullYear();
+    let best = null;
+    for (let y = base - 1; y <= base + 1; y++) {
+      const at = new Date(y, month, day, hh, mi, se).getTime();
+      if (best == null || Math.abs(at - now) < Math.abs(best - now)) { best = at; }
+    }
+    return best;
+  }
+  return new Date(year, month, day, hh, mi, se).getTime();
+}
+
+// "code#nov/30 01:16:07" / "code#none" -> { user, value }.
+function parseRecord(text) {
+  if (text == null) { return null; }
+  const s = String(text).trim();
+  if (!s) { return null; }
+  const i = s.lastIndexOf("#");
+  return i < 0 ? { user: s, value: "" } : { user: s.slice(0, i), value: s.slice(i + 1) };
+}
+
 // Split the JuanFi user comment ("1d#5#0#VENDONAME") the way OnLogin.txt
 // does with :toarray. Missing or malformed comments are treated as absent so
 // the caller can fall back to the profile's own values.
@@ -81,7 +132,8 @@ function parseComment(comment) {
 //   hasScheduler         a validity scheduler already exists for this user
 //   schedulerIntervalMin that scheduler's current interval, in minutes
 //   schedulerStartedAtMs when it started (next-run = start + interval)
-//   fileExists           data/<mac>.txt already exists
+//   fileContents         text of data/<mac>.txt when it exists ("code#date")
+//   fileExists           data/<mac>.txt already exists (when contents unknown)
 //   nowMs                clock used for the next-run stamp
 //
 // output:
@@ -95,7 +147,10 @@ function onLogin(input) {
   const usrTime = minutes(input.usrTimeMin);
   const extCode = Number(input.extCode) || 0;
   const hasScheduler = !!input.hasScheduler;
-  const fileExists = !!input.fileExists;
+  const record = input.fileContents !== undefined
+    ? parseRecord(input.fileContents)
+    : (input.fileExists ? { user: user, value: "" } : null);
+  const fileExists = !!record;
   const now = Number(input.nowMs) || Date.now();
   // A scheduler keeps its start-date when extended, so next-run is measured
   // from when it started, not from this login.
@@ -137,9 +192,23 @@ function onLogin(input) {
     }
   }
 
-  // Second branch: a code with no scheduler and no usable comment (a Winbox
-  // made code). OnLogin.txt records "none" so the portal knows not to treat
-  // it as resumable, and leaves an existing file alone.
+  // Rebuild: the record outlived a manually deleted scheduler. OnLogin.txt
+  // puts a one-shot scheduler back on the date the record names, so the code
+  // still expires when it was sold to expire instead of never expiring. A file
+  // naming another code is a neighbour's leftover and proves nothing.
+  if (!hasScheduler && record && record.user === user && record.value !== "none") {
+    const until = parseRosTime(record.value, now);
+    if (until != null) {
+      out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
+      out.reason = "rebuild scheduler from session file";
+      return out;
+    }
+  }
+
+  // Second branch: no scheduler and no record at all -- a Winbox made code, or
+  // a session whose scheduler and file were both deleted and whose sale
+  // comment the first login already consumed. OnLogin.txt records "none" and
+  // creates no scheduler, so nothing restarts a countdown from limit-uptime.
   if (limit > 0 && !hasScheduler && !fileExists) {
     out.contents = user + "#none";
     out.reason = "no-expiry session file";
@@ -171,6 +240,7 @@ module.exports = {
   formatRosTime,
   parseUptime,
   parseComment,
+  parseRosTime,
   onLogin,
   onLogout
 };

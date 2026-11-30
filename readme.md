@@ -55,13 +55,25 @@ Commit the new tokens afterwards so the repo matches what the router serves.
 ## Session files
 
 `data/<mac>.txt` holds `code#valid-until` and is what RESUME and the validity
-line read. If it is deleted by accident:
+line read. It and the validity scheduler back each other up:
 
-- the status page falls back to the router's remaining session time instead of
-  showing a dash (and says `No expiry` for an unlimited session), persisting
-  that answer for the next reload;
-- the next login rebuilds the file from the user's scheduler `next-run` without
-  adding time, so the scheduler and the portal agree again.
+| missing piece | what the next login does |
+|---|---|
+| the file | rebuilds it from the scheduler's `next-run`, adding no time |
+| the scheduler | sets a one-shot scheduler on the date the file names, so the session still ends when it was sold to end |
+| both | writes `code#none` and creates nothing |
+
+Time is only credited from a live sale comment (the vendo writes one on a
+purchase or extension), never from `limit-uptime`. Deleting a record therefore
+cannot restart a countdown or hand out free time.
+
+A missing file never shows as a dash either: the status page falls back to the
+router's remaining session time (and says `No expiry` for an unlimited
+session), persisting that answer for the next reload.
+
+> The file and scheduler rules live in `OnLogin.txt`, so the updated file has to
+> be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
+> overwrite it.
 
 ## Testing without a router
 
@@ -73,7 +85,7 @@ node mock-router/server.js
 # http://127.0.0.1:8080/       login page
 # http://127.0.0.1:8080/mock   insert coins, mint codes, reset
 
-node mock-router/test.js      # 49 checks: login, session file, coins, expiry
+node mock-router/test.js      # 72 checks: login, session file, coins, expiry
 ```
 
 It is a browser stand-in only — it does not run RouterOS, the event scripts or

@@ -187,6 +187,38 @@ function simulatorChecks() {
   check("healing does not create or change a scheduler", healed.scheduler === null,
     healed.reason);
 
+  // The record outlives a manually deleted scheduler: the countdown comes back
+  // from the date the record names, and the record itself is left alone.
+  const until = now + 30 * 60000;
+  const rebuilt = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC111111#" + sim.formatRosTime(until), nowMs: now
+  });
+  check("a deleted scheduler is rebuilt from the session file",
+    rebuilt.scheduler && rebuilt.scheduler.create, rebuilt.reason);
+  eq("the rebuild keeps the recorded expiry", rebuilt.scheduler.intervalMin, 30);
+  eq("the rebuild does not rewrite the record", rebuilt.contents, null);
+
+  const widow = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC999999#" + sim.formatRosTime(until), nowMs: now
+  });
+  check("a record for another code rebuilds no scheduler",
+    widow.scheduler === null && widow.contents === null, widow.reason);
+
+  const noneRecord = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC111111#none", nowMs: now
+  });
+  check("a none record rebuilds no scheduler", noneRecord.scheduler === null,
+    noneRecord.reason);
+
+  // Both deleted: the sale comment was consumed at the first login, so the login
+  // must not start a fresh countdown from limit-uptime.
+  const wiped = sim.onLogin({ user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, nowMs: now });
+  eq("a wiped code records an unlimited session", wiped.contents, "VC111111#none");
+  check("a wiped code creates no scheduler", wiped.scheduler === null, wiped.reason);
+
   eq("logout by the customer does not touch the scheduler",
     sim.onLogout({ cause: "user logout", hasScheduler: true }).rescheduleSecs, null);
   eq("session timeout nudges the scheduler 5s out",
@@ -268,6 +300,20 @@ async function scenarios() {
   const usersAfter = Object.keys((await state()).users).length;
   eq("reusing a code does not add a user", usersAfter, usersBefore);
 
+  // Both records gone at once. The sale comment was consumed at the first
+  // login, so the next login must not restart a countdown from limit-uptime:
+  // it writes an unlimited record and creates no scheduler.
+  await request("POST", "/mock/deletescheduler?user=VC123456");
+  await request("POST", "/mock/deletefile");
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("login with both records gone reaches status", r.headers.location, "/status");
+  eq("both records gone writes an unlimited record", dataFile(mac), "VC123456#none");
+  const wipedState = await state();
+  check("both records gone creates no scheduler", !wipedState.schedulers.VC123456,
+    JSON.stringify(wipedState.schedulers));
+
   // Coin flow: open the slot, drop a coin, confirm, credit an existing code.
   r = await request("POST", "/topUp", { json: { voucher: "" } });
   const topup = JSON.parse(r.body);
@@ -332,6 +378,39 @@ async function scenarios() {
   check("expired client sees the login page",
     r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
   eq("expired session file is removed", dataFile(winboxMac), null);
+
+  // The record survives a manually deleted scheduler: the next login puts the
+  // countdown back on the moment the record already named.
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const rebuildMac = jar.jf_mac;
+  r = await request("GET", "/mock/voucher?minutes=60&usrTime=60");
+  const rebuildCode = r.body.split(" ")[0];
+  r = await request("POST", "/login", {
+    form: { username: rebuildCode, password: "" }
+  });
+  eq("the rebuild code reaches status", r.headers.location, "/status");
+  const rebuildFile = dataFile(rebuildMac);
+  const beforeRebuild = await state();
+  check("the rebuild code has a scheduler to lose",
+    !!beforeRebuild.schedulers[rebuildCode], JSON.stringify(beforeRebuild.schedulers));
+  await request("POST", "/logout");
+  await request("POST", "/mock/deletescheduler?user=" + rebuildCode);
+  check("the scheduler is gone", !(await state()).schedulers[rebuildCode]);
+  r = await request("POST", "/login", {
+    form: { username: rebuildCode, password: "" }
+  });
+  eq("login after losing the scheduler reaches status", r.headers.location, "/status");
+  const rebuiltNow = (await state()).schedulers[rebuildCode];
+  check("the scheduler is rebuilt from the record", !!rebuiltNow,
+    JSON.stringify((await state()).schedulers));
+  const recordedUntil = sim.parseRosTime(String(rebuildFile).split("#").pop());
+  const drift = rebuiltNow
+    ? Math.abs(rebuiltNow.startedAt + rebuiltNow.intervalMin * 60000 - recordedUntil)
+    : -1;
+  check("the rebuilt scheduler expires when the record said",
+    drift >= 0 && drift < 3000, "drift " + drift + "ms");
+  eq("rebuilding does not rewrite the record", dataFile(rebuildMac), rebuildFile);
 
   // Settings and site id are what the portal reads at boot.
   r = await request("GET", "/settings.json");

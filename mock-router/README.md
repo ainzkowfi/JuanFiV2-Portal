@@ -48,6 +48,8 @@ served straight out of `hotspot/`, so edits show up on reload.
 - `GET /mock/voucher?minutes=60&usrTime=0` — a code that gets a `#none` file.
 - `POST /mock/logout` — end this browser's session (the file stays).
 - `POST /mock/deletefile` — delete `data/<mac>.txt`, keeping the scheduler.
+- `POST /mock/deletescheduler?user=CODE` — delete a validity scheduler, keeping
+  the session file (the next login must rebuild it from the record).
 - `POST /mock/expire` — run the router timeout now, dropping session and file.
 - `GET /mock/session` — session, scheduler and session-file text as JSON.
 - `POST /mock/reset` — wipe sessions, schedulers, codes and `data/`.
@@ -76,7 +78,13 @@ still need a router.
 What it does now model is their decision table: `routeros-sim.js` turns the
 script branches into a pure function, and the server runs every login through
 it, so a session file here is the text the pasted script would write. The
-scheduler and `#none` behaviour are simulated, not executed.
+scheduler and `#none` behaviour are simulated, not executed. Logins consume the
+sale comment the way `OnLogin.txt` does, so the mock deletes its way into the
+same states the router can:
+
+- file gone, scheduler there → rebuilt from `next-run`;
+- scheduler gone, file there → rebuilt from the file's date;
+- both gone → `code#none`, no scheduler, no countdown restarted.
 
 ## Useful checks
 
