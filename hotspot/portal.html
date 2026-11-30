@@ -273,7 +273,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=26"></script>
-		<script src="assets/js/core.js?v=237"></script>
+		<script src="assets/js/core.js?v=238"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -306,7 +306,6 @@
 			function doLogin() {
 				var vc = $("#voucherInput").val() || window.currentVoucher || "";
 				if (vc == "") {
-					try { dbgLog("doLogin: empty voucher"); } catch (e) { }
 					$.toast({ title: 'Error', content: 'Please enter your voucher code first', type: 'error', delay: 3000 });
 					try {
 						$("#voucherErr").text("Please enter your voucher code first").show();
@@ -321,7 +320,6 @@
 					} catch (e) {}
 					return false;
 				}
-				try { dbgLog("doLogin: submit chap=" + (!!window.chapId) + " len=" + vc.length); } catch (e) { }
 				try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
@@ -341,7 +339,6 @@
 			// (stock dst behavior). Empty = router default (status page).
 			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
 				if (window.chapId && typeof hexMD5 === "undefined") {
-					try { dbgLog("doLogin: md5 missing"); } catch (e) { }
 					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
 					return false;
 				}
@@ -358,12 +355,10 @@
 			// URL with CHAP hashing when offered (plain password otherwise).
 			// Wired via onsubmit on the member form above.
 			function doLoginMember() {
-			try { dbgLog("doLoginMember: submit chap=" + (!!window.chapId)); } catch (e) { }
 			try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
 			document.sendin.username.value = document.login.username.value;
 			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
 				if (window.chapId && typeof hexMD5 === "undefined") {
-					try { dbgLog("doLoginMember: md5 missing"); } catch (e) { }
 					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
 					return false;
 				}
@@ -393,11 +388,9 @@
 					}
 					var expireDate = new Date(currentExpireDate.getTime() + addMin * 60000);
 					if (expireDate.getTime() < new Date().getTime()) {
-						try { dbgLog("validity cleared (expired temp)"); } catch (e) { }
 						removeVouchValue(vc, "validity");
 						removeVouchValue(vc, "tempValidity");
 					} else {
-						try { dbgLog("validity merged +" + tempValidity + "m"); } catch (e) { }
 						setVouchValue(vc, "validity", expireDate.getTime() + "");
 						removeVouchValue(vc, "tempValidity");
 					}

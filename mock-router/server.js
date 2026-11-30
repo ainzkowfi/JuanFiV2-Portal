@@ -1,0 +1,581 @@
+#!/usr/bin/env node
+"use strict";
+
+// Local stand-in for a MikroTik hotspot (and the JuanFi vendo that sits next
+// to it), so hotspot/ can be exercised in a normal browser: login, logout,
+// pause, RESUME, the status countdown, the vendo coin flow and the
+// /data/<mac>.txt session files. Nothing here talks to a real router.
+//
+//   node mock-router/server.js        ->  http://127.0.0.1:8080/
+//   node mock-router/server.js        ->  http://127.0.0.1:8080/mock  (controls)
+//
+// What it fakes:
+//   /login, /portal/done   hotspot login (http-chap when the page offered it)
+//   /logout, /portal/logout
+//   /status                status page when logged in, login page when not
+//   /data/<mac>.txt        "$user#$validUntil", written on login, removed on expiry
+//   /data/site-id.txt      the site id from state.json
+//   /settings.json         hotspot/settings.json with the vendo IP pointed here
+//   /getRates /topUp /checkCoin /useVoucher /convertVoucher /cancelTopUp
+//   /mock                  buttons: insert a coin, mint a code, reset
+//
+// Nothing is deployed by this file and it must never be uploaded to a router.
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+
+const REPO = path.resolve(__dirname, "..");
+const PORTAL = path.join(REPO, "hotspot");
+const DATA_DIR = path.join(__dirname, "data");
+const STATE_FILE = path.join(__dirname, "state.json");
+
+const PORT = parseInt(process.env.PORT || "8080", 10);
+const HOST = process.env.HOST || "127.0.0.1";
+// Any code typed at the login page is created on the spot, so pause/resume can
+// be tested without minting vouchers first. Set MOCK_AUTO_USER=0 to make them
+// behave like a real hotspot and refuse unknown codes.
+const AUTO_USER = process.env.MOCK_AUTO_USER !== "0";
+const DEFAULT_MINUTES = parseInt(process.env.MOCK_MINUTES || "60", 10);
+// Point the vendo endpoints (and settings.json's vendoIp) at this server.
+const VENDO_SELF = process.env.MOCK_VENDO !== "0";
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+function defaultState() {
+  return {
+    siteId: "MOCK" + String(Math.floor(Math.random() * 9000) + 1000),
+    hotspot: {
+      profile: "hsprof1",
+      address: "10.0.0.1",
+      interface: "bridge-hotspot",
+      clientIp: "10.0.0.101"
+    },
+    refreshTimeoutSecs: 0,
+    rates: [
+      { name: "P1", price: 1, time: 4, expiry: 1440 },
+      { name: "P5", price: 5, time: 25, expiry: 1440 },
+      { name: "P10", price: 10, time: 60, expiry: 1440 },
+      { name: "P20", price: 20, time: 140, expiry: 2880 }
+    ],
+    // code -> minutes of validity. AUTO_USER creates these on first login.
+    users: {
+      "VC123456": { minutes: 60 },
+      "VC654321": { minutes: 240 }
+    },
+    slot: null
+  };
+}
+
+let state;
+try {
+  state = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+} catch (e) {
+  state = defaultState();
+}
+
+function saveState() {
+  try {
+    fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2));
+  } catch (e) {}
+}
+
+// mac -> { user, startedAt, expiresAt }   (in memory: a reboot logs everyone out)
+const sessions = new Map();
+// mac -> { id, challenge }                (the CHAP pair the page was given)
+const chaps = new Map();
+
+/* ---------------------------------------------------------------- helpers */
+
+function pad(n) {
+  return (n < 10 ? "0" : "") + n;
+}
+
+// RouterOS next-run style, e.g. "nov/29 23:41:07". core.js parseValidity()
+// accepts this form.
+function rosTime(ms) {
+  const d = new Date(ms);
+  return MONTHS[d.getMonth()] + "/" + pad(d.getDate()) + " " +
+    pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+}
+
+function md5(s) {
+  return crypto.createHash("md5").update(s).digest("hex");
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = req.headers.cookie || "";
+  raw.split(";").forEach(function (part) {
+    const i = part.indexOf("=");
+    if (i < 0) { return; }
+    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  });
+  return out;
+}
+
+function setCookie(res, value) {
+  (res._cookies = res._cookies || []).push(value);
+}
+
+function finish(res, status, body, headers) {
+  headers = Object.assign({ "Content-Type": "text/html; charset=utf-8" }, headers || {});
+  if (res._cookies && res._cookies.length) { headers["Set-Cookie"] = res._cookies; }
+  if (Buffer.isBuffer(body)) { headers["Content-Length"] = body.length; }
+  res.writeHead(status, headers);
+  res.end(body);
+}
+
+function json(res, obj) {
+  finish(res, 200, JSON.stringify(obj), { "Content-Type": "application/json; charset=utf-8" });
+}
+
+function text(res, body, status) {
+  finish(res, status || 200, body, { "Content-Type": "text/plain; charset=utf-8" });
+}
+
+function redirect(res, to) {
+  finish(res, 302, "", { Location: to });
+}
+
+// One stable fake phone per browser profile, the way the router sees one MAC.
+function clientMac(req, res) {
+  const c = parseCookies(req);
+  let mac = c.jf_mac;
+  if (!mac || !/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac)) {
+    const b = crypto.randomBytes(4).toString("hex").toUpperCase().match(/../g);
+    mac = "AA:BB:" + b.join(":");
+    setCookie(res, "jf_mac=" + encodeURIComponent(mac) + "; Path=/; Max-Age=86400");
+  }
+  return mac;
+}
+
+function macNoColon(mac) {
+  return String(mac).split(":").join("");
+}
+
+function readBody(req) {
+  return new Promise(function (resolve) {
+    let buf = "";
+    req.on("data", function (c) { buf += c; if (buf.length > 1e6) { req.destroy(); } });
+    req.on("end", function () {
+      const out = {};
+      try {
+        const ct = String(req.headers["content-type"] || "");
+        if (ct.indexOf("application/json") >= 0) {
+          Object.assign(out, JSON.parse(buf || "{}"));
+        } else {
+          new URLSearchParams(buf).forEach(function (v, k) { out[k] = v; });
+        }
+      } catch (e) {}
+      resolve(out);
+    });
+  });
+}
+
+/* ------------------------------------------------------- RouterOS templates */
+
+// The shell pages use RouterOS' $(var) / $(if var) template syntax. Only the
+// subset these files use is implemented; any placeholder it does not know is
+// left alone, which the page's own code treats as "router sent nothing".
+function renderTemplate(tpl, vars) {
+  const has = function (n) { return Object.prototype.hasOwnProperty.call(vars, n) && vars[n]; };
+  tpl = tpl.replace(/\$\(if ([a-z0-9_-]+)(?:\s*==\s*'[^']*')?\)([\s\S]*?)\$\(else\)([\s\S]*?)\$\(endif\)/gi,
+    function (m, name, yes, no) { return has(name) ? yes : no; });
+  tpl = tpl.replace(/\$\(if ([a-z0-9_-]+)(?:\s*==\s*'[^']*')?\)([\s\S]*?)\$\(endif\)/gi,
+    function (m, name, yes) { return has(name) ? yes : ""; });
+  tpl = tpl.replace(/\$\(([a-z0-9_-]+)\)/gi, function (m, name) {
+    return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m;
+  });
+  return tpl;
+}
+
+function readPortalFile(name) {
+  return fs.readFileSync(path.join(PORTAL, name), "utf8");
+}
+
+function hostOf(req) {
+  return req.headers.host || (HOST + ":" + PORT);
+}
+
+function chapFor(mac) {
+  let c = chaps.get(mac);
+  if (!c) {
+    c = {
+      id: crypto.randomBytes(8).toString("hex"),
+      challenge: crypto.randomBytes(16).toString("hex")
+    };
+    chaps.set(mac, c);
+  }
+  return c;
+}
+
+function baseVars(req, mac) {
+  const host = hostOf(req);
+  const c = chapFor(mac);
+  return {
+    mac: mac,
+    "mac-esc": encodeURIComponent(mac),
+    ip: state.hotspot.clientIp,
+    "server-address": state.hotspot.address,
+    "interface-name": state.hotspot.interface,
+    "link-login-only": "http://" + host + "/login",
+    "link-logout": "http://" + host + "/logout",
+    "link-orig": "",
+    "link-orig-esc": "",
+    "chap-id": c.id,
+    "chap-challenge": c.challenge,
+    trial: "no"
+  };
+}
+
+function loginPage(req, mac, error) {
+  const vars = baseVars(req, mac);
+  if (error) {
+    vars.error = error;
+    vars["error-esc"] = encodeURIComponent(error);
+    vars["error-orig"] = error;
+    vars["error-orig-esc"] = encodeURIComponent(error);
+  }
+  return renderTemplate(readPortalFile("login.html"), vars);
+}
+
+function statusPage(req, mac, session) {
+  const vars = baseVars(req, mac);
+  vars["username-esc"] = encodeURIComponent(session.user);
+  vars["session-time-left-secs"] = String(Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000)));
+  vars["bytes-in-nice"] = "1.2 MiB";
+  vars["bytes-out-nice"] = "8.4 MiB";
+  if (state.refreshTimeoutSecs > 0) {
+    vars["refresh-timeout"] = "yes";
+    vars["refresh-timeout-secs"] = String(state.refreshTimeoutSecs);
+  }
+  return renderTemplate(readPortalFile("status.html"), vars);
+}
+
+/* --------------------------------------------------------------- sessions */
+
+function liveSession(mac) {
+  const s = sessions.get(mac);
+  if (!s) { return null; }
+  if (Date.now() >= s.expiresAt) {
+    sessions.delete(mac);
+    removeDataFile(mac);
+    return null;
+  }
+  return s;
+}
+
+function dataFile(mac) {
+  return path.join(DATA_DIR, macNoColon(mac) + ".txt");
+}
+
+function ensureDataDir() {
+  try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
+}
+
+function writeDataFile(mac, user, expiresAt) {
+  ensureDataDir();
+  try { fs.writeFileSync(dataFile(mac), user + "#" + rosTime(expiresAt)); } catch (e) {}
+}
+
+function removeDataFile(mac) {
+  try { fs.unlinkSync(dataFile(mac)); } catch (e) {}
+}
+
+function mintCode() {
+  for (let i = 0; i < 50; i++) {
+    const c = "VC" + String(Math.floor(Math.random() * 900000) + 100000);
+    if (!state.users[c]) { return c; }
+  }
+  return "VC" + Date.now();
+}
+
+function ensureUser(code, minutes) {
+  if (!state.users[code]) {
+    state.users[code] = { minutes: minutes || 0 };
+    saveState();
+  }
+  return state.users[code];
+}
+
+/* ---------------------------------------------------------------- routing */
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".svg": "image/svg+xml"
+};
+
+function serveStatic(res, rel) {
+  const file = path.join(PORTAL, path.normalize(rel).replace(/^([/\\])+/, ""));
+  if (file !== PORTAL && !file.startsWith(PORTAL + path.sep)) { return false; }
+  let buf;
+  try {
+    buf = fs.readFileSync(file);
+  } catch (e) {
+    return false;
+  }
+  finish(res, 200, buf, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream" });
+  return true;
+}
+
+function settingsJson(req) {
+  const raw = readPortalFile("settings.json");
+  if (!VENDO_SELF) { return raw; }
+  try {
+    const j = JSON.parse(raw);
+    const vh = hostOf(req);
+    (j.multiVendoAddresses || []).forEach(function (v) { v.vendoIp = vh; });
+    if (j.vendorIpAddress) { j.vendorIpAddress = vh; }
+    return JSON.stringify(j, null, 2);
+  } catch (e) {
+    return raw;
+  }
+}
+
+function mockPage() {
+  return [
+    "<!DOCTYPE html><html><head><meta charset='utf-8'><title>Mock router</title>",
+    "<style>body{font:14px system-ui;margin:24px;max-width:640px}button{margin:2px 6px 6px 0;padding:6px 10px}",
+    "pre{background:#f3f3f3;padding:10px;overflow:auto;max-height:50vh}</style></head><body>",
+    "<h1>Mock hotspot</h1>",
+    "<p><a href='/login'>/login</a> (logged out) &middot; <a href='/status'>/status</a> &middot; ",
+    "<a href='/portal.html'>portal.html</a> standalone</p>",
+    "<h3>Coins into the open slot</h3>",
+    "<button onclick=\"go('/mock/insertcoin?value=1')\">insert 1</button>",
+    "<button onclick=\"go('/mock/insertcoin?value=5')\">insert 5</button>",
+    "<button onclick=\"go('/mock/insertcoin?value=10')\">insert 10</button>",
+    "<h3>Codes</h3>",
+    "<button onclick=\"go('/mock/voucher?minutes=60')\">new 60 min code</button>",
+    "<button onclick=\"go('/mock/voucher?minutes=1440')\">new 1 day code</button>",
+    "<h3>Session</h3>",
+    "<button onclick=\"go('/mock/logout')\">end my session</button>",
+    "<button onclick=\"go('/mock/reset')\">reset mock state</button>",
+    "<button onclick=\"load()\">refresh state</button>",
+    "<pre id='out'>loading…</pre>",
+    "<script>",
+    "function go(u){fetch(u,{method:'POST'}).then(load)}",
+    "function load(){fetch('/mock/state').then(function(r){return r.text()}).then(function(t){document.getElementById('out').textContent=t})}",
+    "load();",
+    "</script></body></html>"
+  ].join("");
+}
+
+const server = http.createServer(function (req, res) {
+  const u = new URL(req.url, "http://" + hostOf(req));
+  const p = u.pathname;
+  const mac = clientMac(req, res);
+  const method = req.method || "GET";
+
+  /* ---- mock controls ---- */
+  if (p === "/mock") { return finish(res, 200, mockPage()); }
+  if (p === "/mock/state") {
+    const s = liveSession(mac);
+    return text(res, JSON.stringify({
+      mac: mac,
+      siteId: state.siteId,
+      users: state.users,
+      slot: state.slot,
+      session: s ? { user: s.user, leftSecs: Math.round((s.expiresAt - Date.now()) / 1000) } : null,
+      sessions: Array.from(sessions.entries()).map(function (e) {
+        return { mac: e[0], user: e[1].user, leftSecs: Math.round((e[1].expiresAt - Date.now()) / 1000) };
+      })
+    }, null, 2), 200);
+  }
+  if (p === "/mock/insertcoin") {
+    const value = parseInt(u.searchParams.get("value") || "1", 10);
+    const rate = state.rates.filter(function (r) { return r.price === value; })[0] || state.rates[0];
+    if (!state.slot) { state.slot = { voucher: "", mac: mac, openedAt: Date.now(), total: 0, minutes: 0 }; }
+    state.slot.total += rate.price;
+    state.slot.minutes += rate.time;
+    saveState();
+    return text(res, "slot total " + state.slot.total + ", minutes " + state.slot.minutes);
+  }
+  if (p === "/mock/voucher") {
+    const minutes = parseInt(u.searchParams.get("minutes") || "60", 10);
+    const code = mintCode();
+    ensureUser(code, minutes);
+    return text(res, code + " (" + minutes + " min)");
+  }
+  if (p === "/mock/logout") {
+    sessions.delete(mac);
+    removeDataFile(mac);
+    return text(res, "logged out " + mac);
+  }
+  if (p === "/mock/reset") {
+    sessions.clear();
+    chaps.clear();
+    state = defaultState();
+    saveState();
+    try { fs.readdirSync(DATA_DIR).forEach(function (f) { fs.unlinkSync(path.join(DATA_DIR, f)); }); } catch (e) {}
+    return text(res, "reset");
+  }
+
+  /* ---- vendo (what the ESP normally answers) ---- */
+  if (p === "/getRates") {
+    return text(res, state.rates.map(function (r) {
+      return r.name + "#" + r.price + "#" + r.time + "#" + r.expiry;
+    }).join("|"));
+  }
+  if (p === "/topUp" && method === "POST") {
+    return readBody(req).then(function (body) {
+      if (state.slot && state.slot.mac !== mac) {
+        return json(res, { status: "false", errorCode: "coinslot.busy" });
+      }
+      const code = String(body.voucher || "").trim() || mintCode();
+      ensureUser(code, 0);
+      state.slot = { voucher: code, mac: mac, openedAt: Date.now(), total: 0, minutes: 0 };
+      saveState();
+      return json(res, { status: "true", voucher: code });
+    });
+  }
+  if (p === "/checkCoin" && method === "POST") {
+    return readBody(req).then(function () {
+      const slot = state.slot;
+      if (!slot || slot.mac !== mac) {
+        return json(res, { status: "false", errorCode: "coinslot.busy" });
+      }
+      const validity = String(slot.minutes);
+      if (slot.total > 0) {
+        return json(res, {
+          status: "true",
+          newCoin: String(slot.total),
+          totalCoin: String(slot.total),
+          timeAdded: String(slot.minutes * 60),
+          validity: validity
+        });
+      }
+      return json(res, {
+        status: "false",
+        errorCode: "coin.not.inserted",
+        remainTime: String(Math.max(0, 60000 - (Date.now() - slot.openedAt))),
+        waitTime: "60000",
+        totalCoin: "0",
+        timeAdded: "0",
+        validity: validity
+      });
+    });
+  }
+  if (p === "/useVoucher" && method === "POST") {
+    return readBody(req).then(function () {
+      const slot = state.slot;
+      if (!slot || slot.mac !== mac) {
+        return json(res, { status: "false", errorCode: "coinslot.busy" });
+      }
+      const u2 = ensureUser(slot.voucher, 0);
+      u2.minutes = (parseInt(u2.minutes, 10) || 0) + slot.minutes;
+      state.slot = null;
+      saveState();
+      return json(res, { status: "true", validity: String(slot.minutes) });
+    });
+  }
+  if (p === "/convertVoucher" && method === "POST") {
+    return readBody(req).then(function (body) {
+      const target = String(body.voucher || "").trim();
+      const other = String(body.convertVoucher || "").trim();
+      if (!target || !other || !state.users[other]) {
+        return json(res, { status: "false", errorCode: "convertVoucher.refused" });
+      }
+      state.users[target] = state.users[target] || { minutes: 0 };
+      state.users[target].minutes = (parseInt(state.users[target].minutes, 10) || 0) +
+        (parseInt(state.users[other].minutes, 10) || 0);
+      delete state.users[other];
+      saveState();
+      return json(res, { status: "true" });
+    });
+  }
+  if (p === "/cancelTopUp" && method === "POST") {
+    return readBody(req).then(function () {
+      if (state.slot && state.slot.mac === mac) { state.slot = null; saveState(); }
+      return json(res, { status: "true" });
+    });
+  }
+
+  /* ---- hotspot pages ---- */
+  if (p === "/" ) { return redirect(res, "/login"); }
+
+  if ((p === "/login" || p === "/portal/done" || p === "/portal") && method === "POST") {
+    return readBody(req).then(function (body) {
+      const code = String(body.username || "").trim();
+      const password = String(body.password || "");
+      const ch = chaps.get(mac);
+      let okPassword = false;
+      if (ch && /^[0-9a-f]{32}$/i.test(password)) {
+        okPassword = password.toLowerCase() === md5(ch.id + code + ch.challenge);
+      } else if (password === "") {
+        okPassword = true; // voucher PAP: empty password
+      } else {
+        okPassword = true; // member login: the mock accepts any password
+      }
+      const known = !!state.users[code];
+      if (!code || !okPassword || (!known && !AUTO_USER)) {
+        const msg = "invalid username or password";
+        return redirect(res, "/login?error=" + encodeURIComponent(msg));
+      }
+      const rec = ensureUser(code, DEFAULT_MINUTES);
+      const minutes = parseInt(rec.minutes, 10) || DEFAULT_MINUTES;
+      const expiresAt = Date.now() + minutes * 60000;
+      sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
+      writeDataFile(mac, code, expiresAt);
+      return redirect(res, "/status");
+    });
+  }
+
+  if ((p === "/logout" || p === "/portal/logout") && (method === "GET" || method === "POST")) {
+    sessions.delete(mac);
+    // The session file is left behind on purpose: OnLogout only nudges the
+    // validity scheduler, and the file is what RESUME reads.
+    return redirect(res, "/login");
+  }
+
+  if (p === "/login") {
+    if (liveSession(mac)) { return redirect(res, "/status"); }
+    const err = u.searchParams.get("error") || u.searchParams.get("err") || "";
+    return finish(res, 200, loginPage(req, mac, err));
+  }
+
+  if (p === "/status") {
+    const s = liveSession(mac);
+    if (!s) { return finish(res, 200, loginPage(req, mac, "")); }
+    return finish(res, 200, statusPage(req, mac, s));
+  }
+
+  /* ---- files the portal fetches ---- */
+  if (p === "/settings.json") {
+    return finish(res, 200, settingsJson(req), { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  }
+  if (p === "/data/site-id.txt") {
+    return text(res, state.siteId, 200);
+  }
+  if (p.indexOf("/data/") === 0) {
+    const file = path.join(DATA_DIR, path.basename(p));
+    try {
+      return text(res, fs.readFileSync(file, "utf8"), 200);
+    } catch (e) {
+      return text(res, "not found", 404);
+    }
+  }
+
+  if (p === "/portal.html" || p === "/api.json" || p === "/errors.txt" || p === "/favicon.ico" ||
+      p.indexOf("/assets/") === 0) {
+    if (serveStatic(res, p)) { return; }
+  }
+
+  if (serveStatic(res, p)) { return; }
+  return text(res, "mock-router: no route for " + p, 404);
+});
+
+server.listen(PORT, HOST, function () {
+  console.log("mock hotspot on http://" + HOST + ":" + PORT + "/  (controls: /mock)");
+  console.log("serving " + PORTAL + " as the hotspot html-directory");
+  console.log("site id: " + state.siteId + "   auto-create codes: " + (AUTO_USER ? "on" : "off"));
+});

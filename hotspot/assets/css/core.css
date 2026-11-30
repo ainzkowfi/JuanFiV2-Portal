@@ -143,8 +143,7 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
     background: rgba(0, 0, 0, .28);
     color: #fff;
 }
-/* Infra failure, not a customer error: muted, not alarm red. The technical
-   detail still goes to dbgAjaxErr for the operator. */
+/* Infra failure, not a customer error: muted, not alarm red. */
 #ratesBody .rates-err {
     color: #9aa5b1;
 }

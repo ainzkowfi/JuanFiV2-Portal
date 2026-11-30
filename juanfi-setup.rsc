@@ -1,69 +1,28 @@
-:put "=== JuanFiV2 setup ==="
+# JuanFiV2-Portal setup.
+# Import once:  /import juanfi-setup.rsc
+#
+# This script does exactly these things, nothing else:
+#   - NTP client (RouterOS 6 and 7 syntax)
+#   - time zone Asia/Manila
+#   - hotspot profile login-by + trial
+#   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
+#   - FastTrack bypass rule for the hotspot subnets
+#   - the site-id file the portal reads from data/site-id.txt
+#
+# OnLogin.txt and OnLogout.txt are NOT installed here. Paste them yourself into
+# the hotspot server profile (hsprof1) as on-login and on-logout.
 
-:do {
-  /system script add name="juanfi-setup" policy=read,write,test,policy,ftp source={
-    :local PROF "hsprof1";
-    :local NTP1 "216.239.35.8";
-    :local NTP2 "216.239.35.4";
-    :local HSFilePath "";
-    :do { :set HSFilePath [/ip hotspot profile get [find name=$PROF] html-directory] } on-error={ :set HSFilePath "" };
-    :if (($HSFilePath = "") or ([/file find name=($HSFilePath . "/portal.html")] = "")) do={
-      :local cand "";
-      :foreach c in={"flash/hotspot"; "hotspot"} do={
-        :if ($cand = "") do={
-          :foreach f in={"portal.html"; "login.html"; "status.html"} do={
-            :if (($cand = "") and ([/file find name=($c . "/" . $f)] != "")) do={ :set cand $c };
-          };
-        };
-      };
-      :if ($cand != "") do={ :set HSFilePath $cand };
-    };
-    :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
-    :local dataDir ($HSFilePath . "/data");
-    :put ("portal files = " . $HSFilePath);
-    :if ([/file find name=($HSFilePath . "/portal.html")] = "") do={ :log warning ("setup: no portal.html under " . $HSFilePath) };
-    :if ([/file find name=($dataDir . "/.keep")] = "") do={
-      :do { /file print file=($dataDir . "/.keep") where name="dummyfile" } on-error={};
-      :local x 3;
-      :while (($x>0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set x ($x-1); :delay 1s };
-      :do { /file remove ($dataDir . "/.keep") } on-error={};
-    };
-    :local rosV "";
-    :do { :set rosV [:pick [/system resource get version] 0 1] } on-error={ :set rosV "" };
-    :local ntpCmd "";
-    :if ($rosV = "7") do={ :set ntpCmd ("/system ntp client set enabled=yes servers=" . $NTP1 . "," . $NTP2) } else={ :set ntpCmd ("/system ntp client set enabled=yes primary-ntp=" . $NTP1 . " secondary-ntp=" . $NTP2) };
-    :do { :local ntpFn [:parse $ntpCmd]; $ntpFn } on-error={ :log warning "setup: NTP not configurable" };
-    :do { /system clock set time-zone-name=Asia/Manila } on-error={};
-    :do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-uptime=5m/1d trial-user-profile=default } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
-    :do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={};
-    :if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
-      :do { /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before="top" comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
-    };
-    :local siteFile ($dataDir . "/site-id.txt");
-    :local siteOld "";
-    :do { :set siteOld [/file get [find name=$siteFile] contents] } on-error={ :set siteOld "" };
-    :if ($siteOld = "") do={
-      :local sn "";
-      :do { :set sn [/system routerboard get serial-number] } on-error={};
-      :if ([:len $sn] < 4) do={ :set sn $PROF };
-      :do { /file print file=$siteFile where name="dummyfile" } on-error={};
-      :local y 5;
-      :while (($y>0) and ([/file find name=$siteFile] = "")) do={ :set y ($y-1); :delay 1s };
-      :do { /file set $siteFile contents=$sn } on-error={ :log warning "setup: site-id not written" };
-    };
-  };
-} on-error={ :log warning "setup: juanfi-setup not created" };
-
-:do { /system script run juanfi-setup } on-error={ :log warning "setup: juanfi-setup run failed" };
-
-:do { /system scheduler add name="juanfi-setup-daily" start-time=startup interval=1d policy=read,write,test,policy,ftp on-event="/system script run juanfi-setup" } on-error={ :log warning "setup: juanfi-setup-daily not added" };
-
-:put "=== done, verifying ===";
-:put [/system clock get date-time];
 :local PROF "hsprof1";
-:local VPath "";
-:do { :set VPath [/ip hotspot profile get [find name=$PROF] html-directory] } on-error={ :set VPath "" };
-:if (($VPath = "") or ([/file find name=($VPath . "/portal.html")] = "")) do={
+:local NTP1 "216.239.35.8";
+:local NTP2 "216.239.35.4";
+
+:put "=== JuanFiV2 setup ===";
+
+# --- hotspot html directory: only needed so the site-id file lands where the
+# --- portal looks for it. Reads the profile, then probes the usual folders.
+:local HSFilePath "";
+:do { :set HSFilePath [/ip hotspot profile get [find name=$PROF] html-directory] } on-error={ :set HSFilePath "" };
+:if (($HSFilePath = "") or ([/file find name=($HSFilePath . "/portal.html")] = "")) do={
   :local cand "";
   :foreach c in={"flash/hotspot"; "hotspot"} do={
     :if ($cand = "") do={
@@ -72,9 +31,53 @@
       };
     };
   };
-  :if ($cand != "") do={ :set VPath $cand };
+  :if ($cand != "") do={ :set HSFilePath $cand };
 };
-:if ($VPath = "") do={ :set VPath "hotspot" };
-:put ("portal files = " . $VPath);
-:do { :put ("site-id  = " . [/file get [find name=($VPath . "/data/site-id.txt")] contents]) } on-error={ :put "site-id  = MISSING" };
+:if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
+:local dataDir ($HSFilePath . "/data");
+:put ("portal files = " . $HSFilePath);
+:if ([/file find name=($HSFilePath . "/portal.html")] = "") do={ :log warning ("setup: no portal.html under " . $HSFilePath) };
+
+# --- NTP + timezone ---
+:local rosV "";
+:do { :set rosV [:pick [/system resource get version] 0 1] } on-error={ :set rosV "" };
+:local ntpCmd "";
+:if ($rosV = "7") do={ :set ntpCmd ("/system ntp client set enabled=yes servers=" . $NTP1 . "," . $NTP2) } else={ :set ntpCmd ("/system ntp client set enabled=yes primary-ntp=" . $NTP1 . " secondary-ntp=" . $NTP2) };
+:do { :local ntpFn [:parse $ntpCmd]; $ntpFn } on-error={ :log warning "setup: NTP not configurable" };
+:do { /system clock set time-zone-name=Asia/Manila } on-error={ :log warning "setup: timezone not set" };
+
+# --- hotspot profile: login-by + trial ---
+:do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-uptime=5m/1d trial-user-profile=default } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
+
+# --- default user profile: idle + keepalive + status autorefresh ---
+:do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
+
+# --- FastTrack bypass for the hotspot subnets ---
+:if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
+  :do { /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before="top" comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
+};
+
+# --- site id (written once, never overwritten) ---
+:local siteFile ($dataDir . "/site-id.txt");
+:local siteOld "";
+:do { :set siteOld [/file get [find name=$siteFile] contents] } on-error={ :set siteOld "" };
+:if ($siteOld = "") do={
+  :if ([/file find name=$dataDir] = "") do={
+    :do { /file print file=($dataDir . "/.keep") where name="dummyfile" } on-error={};
+    :local mkWait 3;
+    :while (($mkWait > 0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set mkWait ($mkWait - 1); :delay 1s };
+    :do { /file remove ($dataDir . "/.keep") } on-error={};
+  };
+  :local sn "";
+  :do { :set sn [/system routerboard get serial-number] } on-error={};
+  :if ([:len $sn] < 4) do={ :set sn $PROF };
+  :do { /file print file=$siteFile where name="dummyfile" } on-error={};
+  :local y 5;
+  :while (($y > 0) and ([/file find name=$siteFile] = "")) do={ :set y ($y - 1); :delay 1s };
+  :do { /file set $siteFile contents=$sn } on-error={ :log warning "setup: site-id not written" };
+};
+
+# --- done ---
+:put ([/system clock get date] . " " . [/system clock get time]);
+:do { :put ("site-id  = " . [/file get [find name=$siteFile] contents]) } on-error={ :put "site-id  = MISSING" };
 :put "=== juanfi-setup done ===";

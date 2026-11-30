@@ -33,7 +33,6 @@ var multiVendoAddresses = [
 	{ vendoName: "Vendo 1", vendoIp: "10.0.0.254", hotspotAddress: "10.0.0.1", interfaceName: "vlan1" }
 ];
 var vendorIpAddress = "10.0.0.254";
-var portalDebug = false;
 var brandHeaderHtml = "Voucher<em>Hotspot</em>";
 // Footer link to the operator's page. The URL defaults to empty, which keeps
 // the pill hidden until settings.json names one - a router that was never
@@ -106,7 +105,6 @@ function applySettings(text) {
 		if (typeof __setJson.multiVendoOption === "number") { multiVendoOption = __setJson.multiVendoOption; }
 		if (__setJson.multiVendoAddresses instanceof Array) { multiVendoAddresses = __setJson.multiVendoAddresses; }
 		if (typeof __setJson.vendorIpAddress === "string" && __setJson.vendorIpAddress) { vendorIpAddress = __setJson.vendorIpAddress; }
-		if (typeof __setJson.portalDebug === "boolean") { portalDebug = __setJson.portalDebug; }
 		if (typeof __setJson.brandHeaderHtml === "string" && __setJson.brandHeaderHtml) { brandHeaderHtml = __setJson.brandHeaderHtml; }
 		if (typeof __setJson.footerSocialUrl === "string" && __setJson.footerSocialUrl) { footerSocialUrl = __setJson.footerSocialUrl; }
 		if (typeof __setJson.footerSocialLabel === "string" && __setJson.footerSocialLabel) { footerSocialLabel = __setJson.footerSocialLabel; }
@@ -124,7 +122,6 @@ function applySettings(text) {
 function reportSettingsError() {
 	if (!__settingsLoadError) { return; }
 	try { if (window.console && console.warn) { console.warn("portal: settings.json is not valid JSON, all settings fell back to defaults. " + __settingsLoadError); } } catch (e4) {}
-	try { dbgLog("settings.json invalid: " + __settingsLoadError, "err"); } catch (e5) {}
 	// No $(function) wrapper: by the time this runs the whole script has
 	// evaluated and boot() is past the settings step, so the DOM is up.
 	try {
@@ -140,37 +137,6 @@ function reportSettingsError() {
 
 var ROUTER_TIMEOUT = 3000;
 var VENDO_TIMEOUT = 5000;
-
-// Console debug log. Nothing injected into the body.
-var __dbgLines = [];
-function __dbgTime() {
-	try { return new Date().toLocaleTimeString(); } catch (e) { return ""; }
-}
-function dbgOn() {
-	try { return typeof portalDebug !== 'undefined' && !!portalDebug; } catch (e) { return false; }
-}
-function dbgLog(msg, cls) {
-	var line = "[" + __dbgTime() + "] " + String(msg == null ? "" : msg);
-	__dbgLines.push(line);
-	if (__dbgLines.length > 150) { __dbgLines = __dbgLines.slice(-150); }
-	if (!dbgOn()) { return; }
-	try {
-		if (cls == "dbg-err") { console.error(line); }
-		else { console.log(line); }
-	} catch (e) { }
-}
-function dbgAjaxErr(tag, xhr, status, err) {
-	var detail = status || "error";
-	try {
-		if (xhr) {
-			if (xhr.status) { detail += " http=" + xhr.status; }
-			var t = xhr.responseText || (err && err.toString && err.toString()) || "";
-			t = String(t).slice(0, 200);
-			if (t) { detail += " " + t; }
-		}
-	} catch (e) { }
-	dbgLog(tag + " FAILED: " + detail, "dbg-err");
-}
 
 var voucher = (function(){ try { var k = scopedKey('activeVoucher'); var v = getStorageValue(k); if (v != null) return v; // migrate bare key once
 	var bare = getStorageValue('activeVoucher'); if (bare != null && bare !== "") { setActiveVoucher(bare); removeStorageValue('activeVoucher'); return bare; } return ""; } catch(e){ return ""; } })();
@@ -914,7 +880,6 @@ function releaseCoinSlotOnExit() {
 		var body = "voucher=" + encodeURIComponent(vc) + "&mac=" + encodeURIComponent(String(typeof mac === "undefined" ? "" : mac));
 		var blob = new Blob([body], { type: "application/x-www-form-urlencoded" });
 		navigator.sendBeacon("http://" + vendorIpAddress + "/cancelTopUp", blob);
-		try { dbgLog("exit: coin slot released for " + vc); } catch (e) { }
 	} catch (e) { }
 }
 // pagehide only, NOT visibilitychange: switching apps to read the code
@@ -1145,7 +1110,6 @@ function loadSiteId() {
 					}
 				}
 			} catch (e) {}
-				try { dbgLog("site scope: " + siteIdSuffix, "dbg-ok"); } catch (e) {}
 try { renderSiteTag(); } catch (e) {}
 		try { removeStorageValue('voucherHistory'); } catch (e) {}
 		try {
@@ -1161,7 +1125,6 @@ try { renderSiteTag(); } catch (e) {}
 			} else {
 				// Published but unreadable/placeholder: block history under the
 				// stale scope instead of silently writing into the wrong bucket.
-				try { dbgLog("site-id unreadable: " + m); } catch (e) {}
 				__histBlocked = true;
 				try { paintVoucherHistory(); } catch (e) {}
 				try {
@@ -1173,8 +1136,6 @@ try { renderSiteTag(); } catch (e) {}
 			}
 		})
 		.fail(function (xhr, status, err) {
-			dbgAjaxErr("siteScope", xhr, status, err);
-			try { dbgLog("site-id missing, history saving paused"); } catch (e) { }
 			// No site id => a shared "ERROR SITE ID" bucket, so voucher history
 			// is neither saved nor shown until the file is published.
 			__histBlocked = true;
@@ -1230,7 +1191,6 @@ function __bootSettle(label, t0, promise, soft) {
 	__renderBoot();
 	try {
 		var ok = (promise && typeof promise.state === "function") ? promise.state() == "resolved" : true;
-		dbgLog("boot step " + label + " " + ((ok || soft) ? "done" : "fail") + " (" + __stepSecs(t0) + ")");
 	} catch (e) {}
 }
 function timedStep(label, promise, soft) {
@@ -1290,7 +1250,6 @@ function bootRest() {
 	$("#footYear").text(new Date().getFullYear());
 	applyFlags();
 	try { sfxPreload(); } catch (e) {}
-	try { dbgLog("boot page=" + (typeof PAGE !== 'undefined' ? PAGE : "?") + " vendo=" + (typeof vendorIpAddress !== 'undefined' ? vendorIpAddress : "?") + " mac=" + (typeof mac !== 'undefined' ? mac : "?")); } catch (e) { }
 	// Records the value in __adoptedPre so loadSiteId can correct it later.
 	try { adoptScopedVoucher(false); } catch (e) {}
 	// A failed login re-serves this page, and the box comes back holding the
@@ -1356,7 +1315,6 @@ function bootRest() {
 
 	var bootT0 = (new Date()).getTime();
 	timedStep("Detecting session", detectState(), true).done(function (state) {
-		try { dbgLog("boot state=" + state); } catch (e) { }
 		bootStateKnown = true;
 		render(state);
 		// Paused: show the view, and leave it up. Whether the code behind the
@@ -1387,7 +1345,6 @@ function bootRest() {
 		// hideBoot, so early reveal cannot double-login.
 		setTimeout(hideBoot, 120);
 		$.when.apply($, jobs).always(function () {
-			try { dbgLog("boot ready (" + __stepSecs(bootT0) + ")"); } catch (e) { }
 		});
 	});
 }
@@ -1432,7 +1389,6 @@ function detectState() {
 		var stateOverrideOk = false;
 		try { stateOverrideOk = (getSessionValue("__allowStateOverride") == "1") || /[?&]dbg=1/.test(location.search || ""); } catch (e) {}
 		if (stateOverrideOk && (force == "login" || force == "status" || force == "paused")) {
-			try { dbgLog("state forced: " + force); } catch (e) { }
 			d.resolve(force);
 			return d.promise();
 		}
@@ -1462,21 +1418,20 @@ function detectState() {
 							&& (String(typeof loginError !== "undefined" && loginError != null ? loginError : "") != "");
 				} catch (e) {}
 				if (rejected) {
-					try { removePausedFlag(); window.__resolvedState = "login"; dbgLog("detect: pause ended, resume rejected"); } catch (e) {}
+					try { removePausedFlag(); window.__resolvedState = "login"; } catch (e) {}
 					d.resolve("login");
 					return;
 				}
-				try { window.__resolvedState = "paused"; dbgLog("detect: paused"); } catch (e) {}
+				try { window.__resolvedState = "paused"; } catch (e) {}
 				d.resolve("paused");
 				return;
 			}
-			try { dbgLog("detect: login"); } catch (e) { }
 			d.resolve("login");
 		} else {
 			// Logged in, so a pause cannot be in effect (pausing ends the
 			// router session). Clear the flag here or the next timeout lands
 			// on the paused view instead of auto-logging back in.
-			try { if (getPausedFlag() == "1") { removePausedFlag(); dbgLog("detect: pause cleared, logged in"); } } catch (e) {}
+			try { if (getPausedFlag() == "1") { removePausedFlag(); } } catch (e) {}
 			try {
 				var facts = parseStatusFacts(html);
 				if (facts.voucher) {
@@ -1486,16 +1441,13 @@ function detectState() {
 				}
 				if (facts.sessiontime) { window.sessiontime = facts.sessiontime; }
 			} catch (e) {}
-			try { dbgLog("detect: status" + (voucher ? " voucher-len=" + voucher.length : " no-voucher")); } catch (e) { }
 			d.resolve("status");
 		}
 	}).fail(function () {
 		if (attempt < 1) {
-			try { dbgLog("detect: retrying /status once"); } catch (e) { }
 			probeStatus(attempt + 1);
 			return;
 		}
-		try { dbgLog("detect: /status unreachable, assuming login"); } catch (e) { }
 		d.resolve("login");
 	});
 	}
@@ -1539,7 +1491,6 @@ function render(state) {
 		}
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
-	try { dbgLog("render: " + state); } catch (e) { }
 	// Login succeeded (status/paused views): arm the next auto-login.
 	// __loginRetry and __resumePending are both resume bookkeeping. A SUCCESSFUL
 	// resume lands on the status branch and never reaches resumeSession() line
@@ -2302,7 +2253,6 @@ function cancelCoin() {
 			$("#forfeitYes").off("click").on("click", function () { try { $("#forfeitBar").hide(); } catch (e) {} cancelCoinForfeit(); });
 			$("#forfeitNo").off("click").on("click", function () {
 				try { $("#forfeitBar").hide(); } catch (e) {}
-				try { dbgLog("cancel: kept session with coins=" + totalCoinReceived); } catch (e) { }
 			});
 		} catch (e) { cancelCoinForfeit(); }
 		return;
@@ -2311,7 +2261,6 @@ function cancelCoin() {
 }
 function cancelCoinForfeit() {
 	var forfeited = totalCoinReceived;
-	try { dbgLog("cancel: forfeited coins=" + forfeited); } catch (e) { }
 	checkCoinFailStreak = 0;
 	topUpGen++;
 	clearInterval(timer);
@@ -2322,7 +2271,6 @@ function cancelCoinForfeit() {
 	window.__useVoucherBusy = false;
 	coinToastKey = null;
 	sfxStopLoop();
-	try { dbgLog("cancel: received=" + totalCoinReceived + " forfeited=" + forfeited); } catch (e) { }
 	if (currentTopUpXhr) { try { currentTopUpXhr.abort(); } catch(e){} currentTopUpXhr = null; }
 	if (currentCheckCoinXhr) { try { currentCheckCoinXhr.abort(); } catch(e){} currentCheckCoinXhr = null; }
 	if (currentUseVoucherXhr) { try { currentUseVoucherXhr.abort(); } catch(e){} currentUseVoucherXhr = null; }
@@ -2344,7 +2292,6 @@ function cancelCoinForfeit() {
 	// The label is static markup and never changes; only the state does.
 	try { $("#cncl").attr('disabled', false); } catch (e) {}
 	if (!cancelVc) {
-		try { dbgLog("cancel: no active code, skipping cancelTopUp"); } catch (e) {}
 		totalCoinReceived = 0;
 		try {
 			if (window.__stashedVoucher) {
@@ -2425,7 +2372,6 @@ function loadRates() {
 		url: "http://" + vendorIpAddress + "/getRates?date=" + (new Date().getTime()),
 		timeout: VENDO_TIMEOUT
 	}).done(function (data) {
-		try { dbgLog("getRates ok (" + String(data).length + " chars): " + String(data).slice(0, 120), "dbg-ok"); } catch (e) { }
 		var rows = String(data).split("|");
 		var usable = 0;
 		for (var r = 0; r < rows.length; r++) {
@@ -2452,12 +2398,8 @@ function loadRates() {
 		html += "</tbody></table></div>";
 		$("#ratesBody").html(html);
 	}).fail(function (xhr, status, err) {
-		// Timeout vs refuse vs HTTP error need different fixes (power,
-		// Customer-facing copy stays plain; the machine detail already goes to
-		// dbgAjaxErr below for whoever is debugging the box.
 		var why = "Rates are unavailable right now.";
 		$("#ratesBody").html('<p class="rates-err">' + why + "</p>");
-		dbgAjaxErr("getRates", xhr, status, err);
 	});
 }
 
@@ -2524,11 +2466,9 @@ function pauseCanResume() {
 	// -1 is pause()'s "remaining unknown" marker and must not block.
 	var banked = parseInt(getVouchValue(voucher || getActiveVoucher(), "remain"), 10);
 	if (banked === 0) {
-		try { dbgLog("resume check: no time left to resume"); } catch (e) {}
 		d.resolve(false);
 		return d.promise();
 	}
-	try { dbgLog("resume check: " + (isFinite(banked) ? banked + "s banked" : "remaining unknown") + ", asking the router"); } catch (e) {}
 	d.resolve(true);
 	return d.promise();
 }
@@ -2562,9 +2502,6 @@ function resumeSession() {
 		if (!resumePending) { removePausedFlag(); }
 		try { removeSessionValue("__resumePending"); } catch (e) {}
 		try { markAutoLoginTried(); } catch (e) {}
-		// This text embeds $(username), the customer's code, so it stays in the
-		// local debug log (Log menu) and is never sent anywhere.
-		try { dbgLog("login error raw: " + eh, "dbg-err"); } catch (e) { }
 		// Keys and phrasings taken from RouterOS's errors.txt: user-session-limit,
 		// auth-in-progress, license-session-limit, shared-users. Match the wording
 		// rather than trusting one phrase, since operators edit this file freely.
@@ -2600,7 +2537,6 @@ function resumeSession() {
 		if (inUse) {
 			// Code valid but online elsewhere (shared-users=1), keep it
 			try { $('#voucherInput').val(voucher); } catch (e) {}
-			try { dbgLog("resume: code in use elsewhere, voucher kept", "dbg-err"); } catch (e) { }
 			$.toast({ title: 'In use', content: "This code is online on another device. Pause it there or wait 30s, then tap CONNECT to retry", type: 'warning', delay: 8000 });
 		} else if (em.indexOf("uptime limit") !== -1 || em.indexOf("uptime-limit") !== -1 || em.indexOf("traffic limit") !== -1 || em.indexOf("traffic-limit") !== -1 || em.indexOf("time has all been used") !== -1 || em.indexOf("traffic has all been used") !== -1) {
 			// UpTime and Traffic are the same verdict for the customer: the code is
@@ -2613,7 +2549,6 @@ function resumeSession() {
 			// The box keeps the code that was just submitted. The page is about
 			// to reload anyway, and an empty field makes the customer retype a
 			// code they still have in their hand.
-			try { dbgLog("resume: uptime/traffic exhausted, voucher cleared", "dbg-err"); } catch (e) { }
 			$.toast({ title: 'Expired', content: (spentVoucher ? ("Your " + spentVoucher + " time has all been used") : "This code has used up all its time"), type: 'error', delay: 5000 });
 		} else if (em.indexOf("invalid username or password") !== -1 || em.indexOf("invalid-username") !== -1 || em.indexOf("wrong password") !== -1) {
 			// The box writes the new user to the router over telnet and
@@ -2623,7 +2558,6 @@ function resumeSession() {
 				var retried = getSessionValue("__loginRetry");
 				if (voucher && retried !== "1") {
 					setSessionValue("__loginRetry", "1");
-					try { dbgLog("resume: bad credentials, retrying once in 1.5s"); } catch (e) { }
 					// ponytail: this called val(voucher), which is defined nowhere in
 					// the repo. The ReferenceError was swallowed and the retry ran off
 					// the setTimeout below regardless, so it never did anything.
@@ -2637,7 +2571,6 @@ function resumeSession() {
 				}
 				removeSessionValue("__loginRetry");
 			} catch (e) { }
-			try { dbgLog("resume: bad credentials, giving up", "dbg-err"); } catch (e) { }
 			// invalid-username is RouterOS's own "this username/password pair is
 			// wrong", so this is the one branch that may call the code invalid and
 			// drop it. Everywhere else an unrecognised string is treated as "we do
@@ -2647,7 +2580,6 @@ function resumeSession() {
 			try { removePausedFlag(); } catch (e) {}
 			// Left in the box on purpose: the customer can fix a typo instead of
 			// retyping the whole code from the voucher.
-			try { dbgLog("resume: wrong username or password, voucher cleared", "dbg-err"); } catch (e) { }
 			$.toast({ title: 'Invalid voucher', content: "That code is not valid, please check it and try again", type: 'error', delay: 6000 });
 		} else if (em.indexOf("this mac address is not yours") !== -1 || em.indexOf("not allowed to log in from this mac") !== -1) {
 			// wrong-mac-username / invalid-mac. The code itself is fine but is
@@ -2658,7 +2590,6 @@ function resumeSession() {
 			try { removePausedFlag(); } catch (e) {}
 			// Kept in the box like the other rejections: the customer sees which
 			// code was refused.
-			try { dbgLog("resume: code locked to another MAC, voucher cleared", "dbg-err"); } catch (e) { }
 			$.toast({ title: 'Wrong device', content: "This code is tied to another device and cannot be used here", type: 'error', delay: 6000 });
 		} else if ((function () {
 			// Router-side or infrastructure failure. NOT proof the code is bad, so
@@ -2673,7 +2604,6 @@ function resumeSession() {
 			for (var i = 0; i < S.length; i++) { if (em.indexOf(S[i]) !== -1) { return true; } }
 			return false;
 		})()) {
-			try { dbgLog("resume: router-side rejection, voucher kept", "dbg-err"); } catch (e) { }
 			$.toast({ title: 'Cannot connect', content: "The Wi-Fi could not check your code just now. Please tap CONNECT again in a moment", type: 'warning', delay: 6000 });
 		} else {
 			// Nothing matched. The router said something this portal has never seen,
@@ -2687,7 +2617,6 @@ function resumeSession() {
 				var raw = eh.split(" || ")[0];
 				if (raw.length > 90) { raw = raw.substring(0, 90) + "..."; }
 			} catch (e) { var raw = ""; }
-			try { dbgLog("resume: UNMAPPED error, voucher kept: " + eh, "dbg-err"); } catch (e) { }
 			$.toast({ title: 'Cannot connect', content: "The Wi-Fi said: " + (raw || "unknown error") + ". Please tap CONNECT again", type: 'warning', delay: 9000 });
 		}
 		d.resolve();
@@ -2696,7 +2625,6 @@ function resumeSession() {
 	// One-shot per tab: a reload after a failed submit lands back here
 	try {
 		if (autoLoginTried()) {
-			dbgLog("resume: already tried this tab, skipping auto-login");
 			d.resolve();
 			return d.promise();
 		}
@@ -2704,7 +2632,6 @@ function resumeSession() {
 	// Paused: never auto-connect. The customer chose to stop, and auto-login
 	// here is exactly what made every refresh resurrect the session.
 	if (getPausedFlag() == "1") {
-		try { dbgLog("resume: paused, skipping auto-login"); } catch (e) {}
 		d.resolve();
 		return d.promise();
 	}
@@ -2719,7 +2646,6 @@ function resumeSession() {
 				// Stale session file (empty, dateless, or expired voucher):
 				if (fileVoucher == "" || validUntil == null || validUntil.getTime() < new Date().getTime()) {
 					removeActiveVoucher();
-					try { dbgLog("resume: stale session file, skipping auto-connect"); } catch (e) { }
 					d.resolve();
 					return;
 				}
@@ -2732,7 +2658,6 @@ function resumeSession() {
 				voucher = fileVoucher;
 				prefillVoucherBox(voucher);
 			}
-			try { dbgLog("resume: auto-connect queued len=" + fileVoucher.length); } catch (e) { }
 				try { markAutoLoginTried(); } catch (e) {}
 				queueAutoLogin(function () { $("#connectBtn").click(); });
 			})
@@ -2808,7 +2733,6 @@ function validateStatusVoucher() {
 				removeVouchValue(fv, "remain");
 				removeVouchValue(fv, "tempValidity");
 				removeVouchValue(fv, "validity");
-				dbgLog("status-boot: stale file voucher cleared");
 			}
 		} catch (e) {}
 		d.resolve();
@@ -2826,7 +2750,6 @@ function showValidity() {
 			// two sibling parsers had no cap at all. 300 still catches a router
 			// error page while never touching a real session file.
 			if (String(data == null ? "" : data).length > 300) {
-				try { dbgLog("validity: long body, fallback"); } catch (e) { }
 				if (fallbackValidity()) { d.resolve(); } else { d.reject(); }
 				return;
 			}
@@ -2835,7 +2758,6 @@ function showValidity() {
 		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
 		if (t == null) {
-			try { dbgLog("validity: unparseable, No expiry"); } catch (e) { }
 			renderExpiration("No expiry");
 			d.resolve();
 			return;
@@ -2851,16 +2773,13 @@ function showValidity() {
 		// means the date is stale, never that the customer is out of time.
 		var ours = (!fileVoucher || !voucher || fileVoucher === voucher);
 		if (!ours || t.getTime() < new Date().getTime()) {
-			try { dbgLog("validity: " + t.toLocaleString() + " is not this session's expiry, ignored"); } catch (e) { }
 			if (fallbackValidity()) { d.resolve(); } else { renderExpiration("No expiry"); d.resolve(); }
 			return;
 		}
-		try { dbgLog("validity: file " + t.toLocaleString()); } catch (e) { }
 		renderExpiration(formatExpiryLeft(t));
 		d.resolve();
 		})
 		.fail(function () {
-			try { dbgLog("validity: fetch failed, fallback"); } catch (e) { }
 			if (fallbackValidity()) { d.resolve(); } else { d.reject(); } });
 	return d.promise();
 }
@@ -2906,14 +2825,12 @@ function insertBtnAction() {
 	// before the ESP reports anything. Cleared by every exit below.
 	window.__coinInsertLive = true;
 	paintCoinLiveNote();
-	try { dbgLog("guard: armed (coin insert live)"); } catch (e) { }
 	coinToastKey = null;
 	// A coin insert is the customer buying a code: the box now holds THAT
 	// voucher, so no auto-connect may substitute an older one.
 	window.__voucherTouched = true;
 	try { cancelAutoLogin(); } catch (e) {}
 	$("#saveVoucherButton").attr('data-save-type', STATE == "status" ? "extend" : "purchase");
-	try { dbgLog("insert: type=" + $("#saveVoucherButton").attr('data-save-type') + " page=" + PAGE); } catch (e) { }
 	$("#progressDiv").css('width', '100%');
 	$("#progressDiv").attr("aria-valuenow", 100).attr("aria-valuetext", "Waiting for coins");
 	$("#progressDiv").removeClass("time-half time-low").addClass("time-ok");
@@ -2939,7 +2856,6 @@ function insertBtnAction() {
 				var probe = "";
 				try { probe = String(data == null ? "" : data); } catch (e) { probe = ""; }
 				if (probe.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") < 0) {
-					try { dbgLog("insert: already logged in, bouncing to status"); } catch (e) { }
 				// Tear the insert down BEFORE bouncing. Reload is a real unload:
 				// __coinInsertLive is still armed here, so beforeunload fired a
 				// "leave site?" prompt at the customer for a coin insert that
@@ -2959,7 +2875,6 @@ function insertBtnAction() {
 			}
 			},
 			error: function () {
-				try { dbgLog("insert: status probe failed, topping up"); } catch (e) { }
 				callTopupAPI(0);
 			}
 		});
@@ -2986,7 +2901,6 @@ function callTopupAPI(retryCount, gen) {
 	// Stale generation (cancelled/superseded while in flight): never retry.
 	if (gen !== topUpGen) { return; }
 	var isExtend = $("#saveVoucherButton").attr('data-save-type') == "extend";
-	try { dbgLog("topUp start retry=" + retryCount + " extend=" + (isExtend ? "1" : "0")); } catch (e) { }
 
 	// Reuse the code, don't mint a new one. An insert that has a code in hand
 	// extends THAT code: the vendo only makes a fresh one when the voucher
@@ -3010,13 +2924,11 @@ function callTopupAPI(retryCount, gen) {
 		try {
 			if (reuse && typeof trialNoExtend !== "undefined" && trialNoExtend && reuse.indexOf("T-") === 0) {
 				reuse = "";
-				try { dbgLog("topUp: trial code not extended, buying new"); } catch (e2) {}
 			}
 		} catch (e) {}
 		if (reuse) {
 			voucher = reuse;
 			try { window.__stashedVoucher = null; } catch (e) {}
-			try { dbgLog("topUp: reusing code " + reuse); } catch (e) {}
 		}
 	}
 
@@ -3029,7 +2941,6 @@ function callTopupAPI(retryCount, gen) {
 		complete: function(){ currentTopUpXhr = null; },
 		success: function (data) {
 			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
-			try { dbgLog("topUp ok voucher=" + (data && data.voucher ? data.voucher : "?"), "dbg-ok"); } catch (e) { }
 		if (gen !== topUpGen) { return; }
 		if (data.status == "true") {
 			try { window.__stashedVoucher = null; } catch (e) {}
@@ -3057,7 +2968,6 @@ function callTopupAPI(retryCount, gen) {
 				// box reject every later topUp. Releasing the pinned code
 				// lets its own wait timer close, so try again once.
 				if (data.errorCode == "coinslot.busy" && retryCount === 0) {
-					try { dbgLog("topUp: slot busy, releasing and retrying"); } catch (e) { }
 					releaseCoinSlot(function () {
 						setTimeout(function () {
 							if (gen !== topUpGen) { return; }
@@ -3066,7 +2976,6 @@ function callTopupAPI(retryCount, gen) {
 					});
 					return;
 				}
-				try { dbgLog("topUp rejected errorCode=" + data.errorCode, "dbg-err"); } catch (e) { }
 				// ponytail: the retry-exhausted branch below hides the loader but this
 				// plain-reject path did not, leaving a full-screen opaque cover with
 				// reload as the only exit. Keep the two branches consistent.
@@ -3086,7 +2995,6 @@ function callTopupAPI(retryCount, gen) {
 			}
 	}, error: function (xhr, status, err) {
 		// Generation-checked: a cancel during the 1s wait kills the retry.
-		dbgAjaxErr("topUp retry=" + retryCount, xhr, status, err);
 		setTimeout(function () {
 			if (gen !== topUpGen) { return; }
 			if (retryCount < 3) {
@@ -3120,7 +3028,6 @@ function saveVoucherBtnAction() {
 	$("#loaderDiv").attr("class", "spinner");try{$("#paidNote").text("Confirming purchase…");}catch(e){}
 	try { closeHistoryView(); } catch (e) {}
 	setActiveVoucher( voucher);
-	try { dbgLog("useVoucher start type=" + $("#saveVoucherButton").attr('data-save-type')); } catch (e) { }
 	$('#voucherInput').val(voucher);
 
 	clearInterval(timer);
@@ -3147,7 +3054,6 @@ function saveVoucherBtnAction() {
 			window.__useVoucherBusy = false;
 			window.__cancelVoucher = null;
 			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
-			try { dbgLog("useVoucher resp " + JSON.stringify(data).slice(0, 200), (data && data.status == "true") ? "dbg-ok" : "dbg-err"); } catch (e) { }
 		if (data.status == "true") {
 			// Only the credited paths clear the slot total. Zeroing it before
 			// the status check made a REFUSED purchase look like an empty
@@ -3194,7 +3100,6 @@ function saveVoucherBtnAction() {
 			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
 			$("#saveVoucherButton").prop('disabled', false);
 			$("#cncl").prop('disabled', false);
-			dbgAjaxErr("useVoucher", jqXHR, status, err);
 			if (status === "timeout") {
 				$.toast({ title: 'Error', content: 'ESP unreachable. Check that the vendo is powered on and WiFi connected', type: 'error', delay: 5000 });
 			} else if (paidCoins > 0) {
@@ -3223,14 +3128,12 @@ function autoLoginAfterUseVoucher() {
 	if ($("#saveVoucherButton").attr('data-save-type') == "extend") {
 		// A reload alone keeps the same router session, whose
 		// time-left never picks up the extended limit. End the
-		try { dbgLog("autoLogin: extend path, ending session"); } catch (e) { }
 		setReLoginFlag();
 		setTimeout(function () {
 			try { document.logout.submit(); }
 			catch (e) { location.reload(); }
 		}, 3000);
 	} else {
-		try { dbgLog("autoLogin: purchase path, doLogin in 3s"); } catch (e) { }
 		setTimeout(function () {
 			try { doLogin(); } catch (e) { newLogin(); }
 		}, 3000);
@@ -3244,7 +3147,6 @@ var coinToastKey = null;
 function coinToastOnce(key, opts) {
 	if (coinToastKey === key) { return false; }
 	coinToastKey = key;
-	try { dbgLog("coin notice: " + key); } catch (e) { }
 	try { $.toast(opts); } catch (e) { }
 	return true;
 }
@@ -3260,7 +3162,6 @@ function checkCoin() {
 		success: function (data) {
 			checkCoinFailStreak = 0;
 			if (data.status == "true") {
-			try { dbgLog("checkCoin COIN +" + data.newCoin + " total=" + data.totalCoin + " timeAdded=" + data.timeAdded + "s", "dbg-ok"); } catch (e) { }
 			totalCoinReceived = (isFinite(parseInt(data.totalCoin, 10)) ? parseInt(data.totalCoin, 10) : 0);
 			paintCoinLiveNote();
 			paintCoinTotal(data.totalCoin);
@@ -3291,13 +3192,11 @@ function checkCoin() {
 				if (remainTime == 0) {
 					if (totalCoinReceived > 0) {
 						// Wait ran out with money in: finalize the purchase the
-						try { dbgLog("checkCoin: wait expired with coins=" + totalCoinReceived + ", auto-finalizing", "dbg-ok"); } catch (e) { }
 						$.toast({ title: 'Time is up', content: 'Confirming your purchase of ' + totalCoinReceived + ' peso(s)…', type: 'info', delay: 4000 });
 						$("#saveVoucherButton").prop('disabled', true);
 						$("#cncl").prop('disabled', true);
 						saveVoucherBtnAction();
 					} else {
-						try { dbgLog("checkCoin: wait expired, no coins", "dbg-err"); } catch (e) { }
 						// ponytail: one message for one event. The coinslot.busy
 						// branch a poll later stays silent, and closeCoinModal()
 						// ends the panel before that poll ever happens.
@@ -3321,12 +3220,10 @@ function checkCoin() {
 			} else if (data.errorCode == "coinslot.busy") {
 				closeCoinModal();
 				if (totalCoinReceived == 0) {
-					try { dbgLog("checkCoin: slot cleared, no coins", "dbg-err"); } catch (e) { }
 					// ponytail: nothing was inserted and the panel just closed, so
 					// there is no customer action to take. That used to raise a
 					// "Coinslot was cancelled" toast AND fill the #coinErr box.
 				} else {
-					try { dbgLog("checkCoin: slot cleared with coins=" + totalCoinReceived + ", auto-login", "dbg-ok"); } catch (e) { }
 					$.toast({ title: 'Success', content: 'Coin slot cancelled!, but was able to succesfully process the coin ' + totalCoinReceived + ", will do auto login shortly", type: 'info', delay: 5000 });
 					setTimeout(autoLoginAfterCoin, 3000);
 				}
@@ -3339,7 +3236,6 @@ function checkCoin() {
 				// Coins already in the slot are still creditable - DONE does
 				// not care that the wait window closed - so the panel stays
 				// open for them; with an empty slot it just closes.
-				try { dbgLog("checkCoin: wait window expired, coins=" + totalCoinReceived, "dbg-err"); } catch (e) {}
 				clearInterval(timer);
 				timer = null;
 				notifyCoinSlotError('coins.wait.expired');
@@ -3350,7 +3246,6 @@ function checkCoin() {
 				}
 			} else {
 				coinToastKey = null;
-				try { dbgLog("checkCoin end errorCode=" + data.errorCode, "dbg-err"); } catch (e) { }
 				notifyCoinSlotError(data.errorCode);
 				clearInterval(timer);
 				timer = null;
@@ -3371,7 +3266,6 @@ function checkCoin() {
 		}, error: function (xhr, status, err) {
 			if (status === "abort") return;
 			checkCoinFailStreak++;
-			dbgAjaxErr("checkCoin streak=" + checkCoinFailStreak, xhr, status, err);
 			if (checkCoinFailStreak === 5) {
 				coinToastOnce("unreachable", { title: 'Connection lost', content: 'ESP unreachable. Check power & WiFi, then tap Cancel to retry.', type: 'warning', delay: 4000 });
 			}
@@ -3411,7 +3305,6 @@ function closeCoinModal() {
 function autoLoginAfterCoin() {
 	window.__coinInsertLive = false;
 	paintCoinLiveNote();
-	try { dbgLog("autoLoginAfterCoin: type=" + $("#saveVoucherButton").attr('data-save-type')); } catch (e) { }
 	if ($("#saveVoucherButton").attr('data-save-type') == "extend") {
 		setReLoginFlag();
 		document.logout.submit();
@@ -3421,7 +3314,6 @@ function autoLoginAfterCoin() {
 }
 
 function newLogin() {
-	try { dbgLog("newLogin: reload"); } catch (e) { }
 	location.reload();
 }
 
@@ -3442,7 +3334,6 @@ function pause() {
 	setPausedFlag();
 	// Store seconds, not markup: the old code saved $("#remainTime").html()
 	setVouchValue(vc, "remain", String(window.__remainSecs == null ? -1 : window.__remainSecs));
-	try { dbgLog("pause: remain saved"); } catch (e) { }
 	// A coin session must not outlive the pause. Left running, the poll keeps
 	// ticking against a hidden panel and the wait-expiry branch auto-finalizes
 	// into a login the customer never asked for, silent re-charge.
@@ -3504,7 +3395,6 @@ function resume() {
 	// Last resort before calling it lost: the box may be the only place the
 	// code survived a repaint of the paused view.
 	if (!vc) { try { vc = String($("#voucherInput").val() || ""); } catch (e) { } }
-	try { dbgLog("resume: " + (vc ? "relogin len=" + vc.length : "no voucher, reload")); } catch (e) { }
 	insertingCoin = false;
 	// Keep the flag until the router rules on the code: dropping it first
 	// made a failed RESUME land on the login view with the pause forgotten,
@@ -3520,7 +3410,6 @@ function resume() {
 		try { if (rbtn) { rbtn.prop("disabled", false); } } catch (e) {}
 	}).done(function (ok) {
 		if (!ok) {
-			try { dbgLog("resume: code no longer resumable, back to login", "dbg-err"); } catch (e) {}
 			// Order matters: clear the flag and storage first, then show the
 			// login view, or the paused view is repainted for a dead code.
 			clearStalePause("This code has finished. Insert a coin or log in again.");
@@ -3539,7 +3428,6 @@ function resume() {
 }
 
 function notifyCoinSlotError(errorCode) {
-	try { dbgLog("portal error: " + (errorCodeMap[errorCode] || ("Request failed (" + errorCode + ")")), "dbg-err"); } catch (e) { }
 	// The error sound now rides along in the $.toast wrapper below.
 	var coinMsg = errorCodeMap[errorCode] || ('Request failed (' + errorCode + '), please try again');
 	try {
@@ -3614,7 +3502,6 @@ function convertVoucherAction() {
 		}
 	}).fail(function (xhr) {
 		try { if (btn) btn.prop("disabled", false); } catch (e) {}
-		try { dbgLog("convertVoucher failed status=" + (xhr && xhr.status), "dbg-err"); } catch (e) {}
 		// A 404 or a blank body means the box has no /convertVoucher route
 		// at all. Never report that as a bad code - the customer's code may
 		// be perfectly good and the box simply cannot merge.
