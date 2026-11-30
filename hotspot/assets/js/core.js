@@ -998,6 +998,9 @@ function vKey(vc, suffix) { return (vc ? scopedKey(vc + suffix) : null); }
 function getVouchValue(vc, suffix) { var k = vKey(vc, suffix); return k ? getStorageValue(k) : null; }
 function setVouchValue(vc, suffix, val) { var k = vKey(vc, suffix); if (k) { setStorageValue(k, val); } }
 function removeVouchValue(vc, suffix) { var k = vKey(vc, suffix); if (k) { removeStorageValue(k); } }
+// "A pause is pending, waiting for RESUME (same tab) or CONNECT (after a
+// refresh)". It no longer selects the paused view on boot: that view belongs
+// to the tab that tapped PAUSE, so a reload gets the login page and a toast.
 function getPausedFlag() { return getStorageValue(scopedKey('isPaused')); }
 function setPausedFlag() { return setStorageValue(scopedKey('isPaused'), "1"); }
 function removePausedFlag() { return removeStorageValue(scopedKey('isPaused')); }
@@ -1408,10 +1411,9 @@ function bootRest() {
 	timedStep("Detecting session", detectState(), true).done(function (state) {
 		bootStateKnown = true;
 		render(state);
-		// Paused: show the view, and leave it up. Whether the code behind the
-		// pause is still good is not decided here any more -- a refresh (or a
-		// phone waking up on a paused tab) must not throw the customer off the
-		// paused view. RESUME asks, and only RESUME.
+		// Paused view on screen. Normally only the ?state=paused preview gets
+		// here: detectState() resolves "login" when a refresh finds a pause
+		// marker, so a reload lands on the login page and the CONNECT toast.
 		// Waiting on every job here meant a dead ESP held the customer behind
 		// the loader for 5s for a page they were only trying to look at.
 		// Router calls (expiry, net) still run; only loadRates is deferred
@@ -1490,33 +1492,13 @@ function detectState() {
 	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT }).done(function (data) {
 		var html = String(data);
 		if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) {
-			// Router says logged out. A pause flag means the customer left on
-			// purpose, keep them paused instead of auto-logging them back in.
-			// (Dropping the flag here is what made every refresh resurrect the
-			// session.) Whether the pause is still worth anything is not asked
-			// here: the paused view stays up until RESUME is tapped.
-			if (getPausedFlag() == "1") {
-				// A resume the router rejected ends the pause. resume() leaves
-				// __resumePending AND isPaused set while it waits for the router's
-				// verdict. If the router came back with an error, the voucher is gone:
-				// staying on the paused view means the customer taps RESUME forever
-				// against a code that no longer exists, and boot() returns before
-				// resumeSession() ever reads loginError. Resolve "login" so the
-				// classifier runs and says why.
-				var rejected = false;
-				try {
-					rejected = (getSessionValue("__resumePending") == "1")
-							&& (String(typeof loginError !== "undefined" && loginError != null ? loginError : "") != "");
-				} catch (e) {}
-				if (rejected) {
-					try { removePausedFlag(); window.__resolvedState = "login"; } catch (e) {}
-					d.resolve("login");
-					return;
-				}
-				try { window.__resolvedState = "paused"; } catch (e) {}
-				d.resolve("paused");
-				return;
-			}
+			// Router says logged out. A pause marker never brings the paused
+			// view back: that view belongs to the tab that tapped PAUSE, and the
+			// page that reloads here is the login page. resumeSession() then
+			// puts the code back in the box and toasts "tap CONNECT". The marker
+			// stays set so that path knows why the box is filled and does not
+			// auto-login a session the customer deliberately stopped; a
+			// successful login lands on status, which clears it.
 			d.resolve("login");
 		} else {
 			// Logged in, so a pause cannot be in effect (pausing ends the
@@ -2720,9 +2702,19 @@ function resumeSession() {
 			return d.promise();
 		}
 	} catch (e) {}
-	// Paused: never auto-connect. The customer chose to stop, and auto-login
-	// here is exactly what made every refresh resurrect the session.
+	// A paused session seen from a fresh page: a refresh, a new tab, or coming
+	// back later. The paused view itself is not restored -- the reload lands on
+	// the login page -- so put the code back in the box and say how to carry
+	// on. The marker stays set on purpose: it keeps this branch (no auto-login)
+	// on every reload until a login lands on the status view, which clears it.
 	if (getPausedFlag() == "1") {
+		var pv = "";
+		try { pv = getActiveVoucher() || ""; } catch (e) {}
+		if (pv) {
+			voucher = pv;
+			try { prefillVoucherBox(pv); } catch (e) {}
+		}
+		try { $.toast({ title: 'Session paused', content: "Tap CONNECT again to continue with your remaining time", type: 'info', delay: 9000 }); } catch (e) {}
 		d.resolve();
 		return d.promise();
 	}
@@ -3458,6 +3450,9 @@ function newLogin() {
 // Pause / resume.
 
 function pause() {
+	// Shows the paused view for THIS tab only. The marker set below survives a
+	// refresh, but only to keep the login page from auto-connecting: a reload
+	// lands on the login view with a "tap CONNECT" toast.
 	// The code in hand wins over the stored one. They only disagree when a
 	// login with a new code could not be read back from the status page;
 	// then banking against storage logged the customer back into the OLD

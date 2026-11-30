@@ -6,6 +6,8 @@
 #   - time zone Asia/Manila
 #   - hotspot profile login-by + trial
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
+#   - shared-users >= 2 on every hotspot user profile, so a new login can
+#     take a voucher over (OnLogin.txt then drops the older session)
 #   - FastTrack bypass rule for the hotspot subnets
 #   - the site-id file the portal reads from data/site-id.txt
 #
@@ -51,6 +53,20 @@
 
 # --- default user profile: idle + keepalive + status autorefresh ---
 :do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
+
+# --- user profiles: allow a take-over, OnLogin drops the older session ---
+# New login wins. RouterOS refuses the second login before OnLogin runs when
+# shared-users is 1 (the stock value), and the portal can only report that as
+# "voucher in use". Raise it to 2 so the new device gets in; OnLogin.txt then
+# removes the older active session and its cookie for the same code. A profile
+# already set above 2 keeps its higher limit.
+:foreach jfUP in=[/ip hotspot user profile find] do={
+  :do {
+    :if ([:tonum [/ip hotspot user profile get $jfUP shared-users]] < 2) do={
+      /ip hotspot user profile set $jfUP shared-users=2
+    }
+  } on-error={ :log warning "setup: shared-users not raised on a user profile" }
+};
 
 # --- FastTrack bypass for the hotspot subnets ---
 :if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={

@@ -21,7 +21,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script for NTP, timezone, login-by/trial, timeouts, FastTrack and site-id |
+| `juanfi-setup.rsc` | RouterOS script for NTP, timezone, login-by/trial, timeouts, shared-users, FastTrack and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `tools/deploy.js` | Stamps `?v=` cache tokens and uploads `hotspot/` to a router |
@@ -76,6 +76,19 @@ session), persisting that answer for the next reload.
 > be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
 > overwrite it.
 
+## Taking a voucher over
+
+A new login always wins. `juanfi-setup.rsc` raises `shared-users` to 2 on the
+hotspot user profiles (RouterOS would otherwise refuse the second login before
+the script runs), and `OnLogin.txt` removes the older active session and its
+cookie for the same code. Moving to another AP with the same code drops the old
+device instead of answering "voucher in use", and the old device cannot
+auto-login itself back from its cookie.
+
+Pause is per tab. The paused view is shown by the tab that tapped PAUSE; a
+reload lands on the login page with the code prefilled and a toast asking for
+CONNECT again. The pause marker stays set until a login reaches the status page.
+
 ## Testing without a router
 
 `mock-router/` serves `hotspot/` and answers the hotspot and vendo endpoints
@@ -86,7 +99,7 @@ node mock-router/server.js
 # http://127.0.0.1:8080/       login page
 # http://127.0.0.1:8080/mock   insert coins, mint codes, reset
 
-node mock-router/test.js      # 77 checks: login, session file, coins, expiry
+node mock-router/test.js      # 80 checks: login, session file, coins, expiry
 ```
 
 It is a browser stand-in only — it does not run RouterOS, the event scripts or

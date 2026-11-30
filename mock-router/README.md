@@ -88,9 +88,12 @@ same states the router can:
 
 ## Useful checks
 
-- **Pause / RESUME:** log in, tap PAUSE, reload — the paused view must stay;
-  RESUME has to reach the router and land back on the status page. The session
-  file stays in `mock-router/data/` the whole time.
+- **Pause / RESUME:** log in, tap PAUSE, reload — the login page must come back
+  with the code prefilled and a "tap CONNECT" toast (the paused view must not
+  return). RESUME on the still-open paused tab has to reach the router and land
+  on the status page. The session file stays in `mock-router/data/`.
+- **New login wins:** log in, then log in with the same code after deleting the
+  `jf_mac` cookie — `/mock/state` must list only the newest session.
 - **Failed login:** `/login?error=invalid+username+or+password` puts an error on
   the page, which is what the portal's error classifier reads.
 - **Voucher space:** buy coins for a code that already exists and check

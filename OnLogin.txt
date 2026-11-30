@@ -37,6 +37,16 @@
   "/system scheduler remove [find name=$user];\r\n" . \
   ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n")
 
+# --- # New login wins ---
+# A code may be used from another phone/AP while its old session is still up.
+# The user profile must let that second login through (shared-users>=2, set by
+# juanfi-setup.rsc); OnLogin then drops every older session and cookie for the
+# same code, so the newest login owns the voucher. The old device has to lose
+# its cookie too, or its next HTTP request would auto-login and take the code
+# straight back, ping-ponging the two devices on every refresh.
+:do { /ip hotspot active remove [find user=$user mac-address!=$mac] } on-error={ :log warning ("On-Login(" . $user . "): older session drop failed") };
+:do { /ip hotspot cookie remove [find user=$user mac-address!=$mac] } on-error={};
+
 # --- # Purchased time: create or extend the validity scheduler ---
 # FIX: validity must be >0, and only a live sale comment may start a countdown.
 # expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler. limit-uptime is only

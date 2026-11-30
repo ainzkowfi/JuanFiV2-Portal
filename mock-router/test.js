@@ -318,6 +318,25 @@ async function scenarios() {
   const usersAfter = Object.keys((await state()).users).length;
   eq("reusing a code does not add a user", usersAfter, usersBefore);
 
+  // New login wins: the same code from a second device takes the voucher over
+  // instead of both running. OnLogin.txt drops the older session.
+  const firstDevice = jar.jf_mac;
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const secondDevice = jar.jf_mac;
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("a second device can log in with the same code", r.headers.location, "/status");
+  const afterTakeover = await state();
+  check("new login wins: only the newest session remains",
+    afterTakeover.sessions.length === 1 && afterTakeover.sessions[0].mac === secondDevice,
+    JSON.stringify(afterTakeover.sessions));
+  jar.jf_mac = firstDevice;
+  r = await request("GET", "/status");
+  check("the old device is logged out after the take-over",
+    r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
+
   // Both records gone at once. The sale comment was consumed at the first
   // login, so the next login must not restart a countdown from limit-uptime:
   // it writes an unlimited record and creates no scheduler.

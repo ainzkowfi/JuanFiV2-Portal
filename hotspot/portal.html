@@ -188,7 +188,7 @@
 			<button type="button" id="resumeBtn" onClick="resume(); return false" class="btn btn-info" style="display: block; width: 100%;">RESUME SESSION</button>
 		</div>
 
-		<div class="pausenote">Time is <b>paused</b>. Feel free to turn off your Wi-Fi and close this browser. Reconnecting keeps your time paused; nothing happens until you tap <b>RESUME SESSION</b>.</div>
+		<div class="pausenote">Time is <b>paused</b>. Feel free to turn off your Wi-Fi and close this browser &mdash; your remaining time is kept. Tap <b>RESUME SESSION</b> here, or <b>CONNECT</b> if this page reloads.</div>
 	</div>
 
 	<div id="view-bank" style="display: none" role="dialog" aria-modal="true" aria-labelledby="bankTitle">
@@ -273,7 +273,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=0c50d66b"></script>
+		<script src="assets/js/core.js?v=edf18e1c"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }

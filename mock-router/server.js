@@ -635,6 +635,12 @@ const server = http.createServer(function (req, res) {
         ? sch.startedAt + sch.intervalMin * 60000
         : Infinity;
       sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
+      // New login wins (OnLogin.txt): the same code on another device drops
+      // the older session instead of leaving two running. shared-users=2 in
+      // juanfi-setup.rsc is what lets this login happen on a real router.
+      for (const [otherMac, other] of sessions) {
+        if (otherMac !== mac && other.user === code) { sessions.delete(otherMac); }
+      }
       return redirect(res, "/status");
     });
   }
