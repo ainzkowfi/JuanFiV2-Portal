@@ -33,6 +33,18 @@ var multiVendoAddresses = [
 	{ vendoName: "Vendo 1", vendoIp: "10.0.0.254", hotspotAddress: "10.0.0.1", interfaceName: "vlan1" }
 ];
 var vendorIpAddress = "10.0.0.254";
+// Vendo URLs used to be built as the literal scheme glued to the address and
+// the path, which breaks on the two things an operator actually types into
+// settings.json: the address the way a browser shows it ("http://10.0.0.254")
+// produced "http://http://10.0.0.254/topUp", and a trailing slash produced a
+// double slash. Accept a bare address, host:port or a full URL, and keep the
+// scheme when one is already there. A LAN vendo answers plain http, so http is
+// the default here -- not the portal page's protocol.
+function vendoUrl(path) {
+	var v = String(vendorIpAddress == null ? "" : vendorIpAddress).trim().replace(/\/+$/, "");
+	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) { v = "http://" + v; }
+	return v + path;
+}
 var brandHeaderHtml = "Voucher<em>Hotspot</em>";
 // Footer link to the operator's page. The URL defaults to empty, which keeps
 // the pill hidden until settings.json names one - a router that was never
@@ -970,7 +982,7 @@ function releaseCoinSlotOnExit() {
 		if (typeof navigator === "undefined" || !navigator.sendBeacon) { return; }
 		var body = "voucher=" + encodeURIComponent(vc) + "&mac=" + encodeURIComponent(String(typeof mac === "undefined" ? "" : mac));
 		var blob = new Blob([body], { type: "application/x-www-form-urlencoded" });
-		navigator.sendBeacon("http://" + vendorIpAddress + "/cancelTopUp", blob);
+		navigator.sendBeacon(vendoUrl("/cancelTopUp"), blob);
 	} catch (e) { }
 }
 // pagehide only, NOT visibilitychange: switching apps to read the code
@@ -984,7 +996,7 @@ function releaseCoinSlot(done) {
 	try {
 		var vc = window.__cancelVoucher || voucher || "";
 		$.ajax({
-			url: "http://" + vendorIpAddress + "/cancelTopUp",
+			url: vendoUrl("/cancelTopUp"),
 			type: "POST",
 			data: "voucher=" + encodeURIComponent(vc) + "&mac=" + encodeURIComponent(String(typeof mac === "undefined" ? "" : mac)),
 			dataType: "text",
@@ -2379,7 +2391,7 @@ function cancelCoinForfeit() {
 	}
 	$.ajax({
 		type: "POST",
-		url: "http://" + vendorIpAddress + "/cancelTopUp",
+		url: vendoUrl("/cancelTopUp"),
 		timeout: VENDO_TIMEOUT,
 		data: { voucher: cancelVc, mac: mac },
 		success: function () { $("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){} },
@@ -2442,7 +2454,7 @@ function loadRates() {
 	$("#ratesBody").html("<p>Loading Wi-Fi rates…</p>");
 	return $.ajax({
 		type: "GET",
-		url: "http://" + vendorIpAddress + "/getRates?date=" + (new Date().getTime()),
+		url: vendoUrl("/getRates?date=" + (new Date().getTime())),
 		timeout: VENDO_TIMEOUT
 	}).done(function (data) {
 		var rows = String(data).split("|");
@@ -2802,6 +2814,12 @@ function renderExpiration(html) {
 function formatExpiryLeft(t) {
 	var diff = t.getTime() - new Date().getTime();
 	if (diff <= 0) { return "expired"; }
+	// A voucher is sold in days, not years, so an expiry more than a year out
+	// cannot be a real session: the router's clock is what the expiry is built
+	// from, and a router booted before NTP has a bogus date -- or this phone's
+	// date was reset. Say so instead of counting down to a date that cannot be
+	// trusted.
+	if (diff > 366 * 86400000) { return "clock looks wrong"; }
 	var mins = Math.floor(diff / 60000);
 	if (mins < 1) { return "less than a minute left"; }
 	if (mins < 90) { return mins + (mins == 1 ? " min left" : " mins left"); }
@@ -3065,7 +3083,7 @@ function callTopupAPI(retryCount, gen) {
 	if (currentTopUpXhr) { try { currentTopUpXhr.abort(); } catch(e){} }
 	currentTopUpXhr = $.ajax({
 		type: "POST",
-		url: "http://" + vendorIpAddress + "/topUp",
+		url: vendoUrl("/topUp"),
 		timeout: VENDO_TIMEOUT,
 		data: { voucher: voucher, mac: mac, extendTime: (isExtend ? "1" : "0") },
 		complete: function(){ currentTopUpXhr = null; },
@@ -3170,7 +3188,7 @@ function saveVoucherBtnAction() {
 	if (currentUseVoucherXhr) { try { currentUseVoucherXhr.abort(); } catch(e){} }
 	currentUseVoucherXhr = $.ajax({
 		type: "POST",
-		url: "http://" + vendorIpAddress + "/useVoucher",
+		url: vendoUrl("/useVoucher"),
 		// ponytail: useVoucher is the one endpoint that can exceed VENDO_TIMEOUT.
 		// It does two blocking telnet round-trips inside the request
 		// (registerNewVoucher + addTimeToVoucher), so on a slow MikroTik it timed
@@ -3286,7 +3304,7 @@ function checkCoin() {
 	if (currentCheckCoinXhr) { return; }
 	currentCheckCoinXhr = $.ajax({
 		type: "POST",
-		url: "http://" + vendorIpAddress + "/checkCoin",
+		url: vendoUrl("/checkCoin"),
 		timeout: VENDO_TIMEOUT,
 		data: { voucher: voucher },
 		success: function (data) {
@@ -3598,7 +3616,7 @@ function convertVoucherAction() {
 	try { btn = $("#convertBtn"); btn.prop("disabled", true); } catch (e) {}
 	$.ajax({
 		type: "POST",
-		url: "http://" + vendorIpAddress + "/convertVoucher",
+		url: vendoUrl("/convertVoucher"),
 		data: "voucher=" + encodeURIComponent(voucher) + "&convertVoucher=" + encodeURIComponent(vc),
 		dataType: "text",
 		timeout: VENDO_TIMEOUT

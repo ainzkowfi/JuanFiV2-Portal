@@ -2,12 +2,14 @@
 # Import once:  /import juanfi-setup.rsc
 #
 # This script does exactly these things, nothing else:
+#   - a config backup first, so a bad import can be rolled back
 #   - NTP client (RouterOS 6 and 7 syntax)
 #   - time zone Asia/Manila
 #   - hotspot profile login-by + trial
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
 #   - shared-users >= 2 on every hotspot user profile, so a new login can
 #     take a voucher over (OnLogin.txt then drops the older session)
+#   - trial users the hotspot's own trial left behind
 #   - FastTrack bypass rule for the hotspot subnets
 #   - the site-id file the portal reads from data/site-id.txt
 #
@@ -19,6 +21,15 @@
 :local NTP2 "216.239.35.4";
 
 :put "=== JuanFiV2 setup ===";
+
+# --- config backup ---
+# Every section below is a setting, and a wrong import used to mean re-entering
+# the whole hotspot by hand. /export writes the current configuration to a
+# readable .rsc on the router BEFORE anything here is touched; put it back with
+# /import jf-backup-before-setup.rsc. It overwrites the previous backup, so the
+# file always names the state just before the latest import. Passwords are
+# masked in an export, so keep the admin password somewhere else as well.
+:do { /export file=jf-backup-before-setup } on-error={ :log warning "setup: config backup not written" };
 
 # --- hotspot html directory: only needed so the site-id file lands where the
 # --- portal looks for it. Reads the profile, then probes the usual folders.
@@ -66,6 +77,22 @@
       /ip hotspot user profile set $jfUP shared-users=2
     }
   } on-error={ :log warning "setup: shared-users not raised on a user profile" }
+};
+
+# --- trial users left behind by the hotspot's own trial ---
+# login-by still contains trial, and RouterOS adds a "T-<mac>" user for every
+# device that uses it, then never removes it. The list therefore grows forever
+# and unused trial names crowd the real vouchers. Only a trial user with no live
+# session is removed here, so an active trial keeps running.
+:foreach jfTU in=[/ip hotspot user find] do={
+  :do {
+    :local jfTName [/ip hotspot user get $jfTU name];
+    :if ([:pick $jfTName 0 2] = "T-") do={
+      :if ([:len [/ip hotspot active find user=$jfTName]] = 0) do={
+        /ip hotspot user remove $jfTU
+      }
+    }
+  } on-error={ :log warning "setup: a trial user was not removed" }
 };
 
 # --- FastTrack bypass for the hotspot subnets ---

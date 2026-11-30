@@ -21,7 +21,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script for NTP, timezone, login-by/trial, timeouts, shared-users, FastTrack and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, shared-users, trial-user cleanup, FastTrack and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `tools/deploy.js` | Stamps `?v=` cache tokens and uploads `hotspot/` to a router |
@@ -30,7 +30,10 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 
 1. Clone or download this repository.
 2. Upload the contents of `hotspot/` to your MikroTik hotspot HTML directory.
-3. Run/import `juanfi-setup.rsc` to apply the required settings.
+3. Run/import `juanfi-setup.rsc` to apply the required settings. The first
+   thing it does is `/export file=jf-backup-before-setup`, so a wrong import can
+   be undone with `/import jf-backup-before-setup.rsc` (passwords are masked in
+   an export, so keep the admin password somewhere else too).
 4. Paste the contents of `OnLogin.txt` into the hotspot profile's `on-login` and `OnLogout.txt` into its `on-logout` (Winbox: IP → Hotspot → Server Profiles → `hsprof1`).
 5. Set your hotspot to use the custom HTML directory.
 6. Connect to your hotspot SSID and test the portal.
@@ -71,6 +74,16 @@ deleting a record cannot restart a countdown or hand out free time.
 A missing file never shows as a dash either: the status page falls back to the
 router's remaining session time (and says `No expiry` for an unlimited
 session), persisting that answer for the next reload.
+
+The hotspot serves every file in the html directory to any connected device,
+logged in or not, so `/data/<mac>.txt` is readable pre-login: a phone can fetch
+a neighbour's record. There is no way to close that from the portal -- the
+portal itself has to read the file before the customer is online, and the file
+name has to be derivable from the phone's own MAC. What it exposes is therefore
+kept to what the customer already holds: with `macAsVoucherCode` the code *is*
+the MAC, and the expiry is the same number the status page shows them. A site
+that hands out random codes should not rely on this folder staying secret;
+treat a code in `data/` as known to anyone on the Wi-Fi.
 
 > The file and scheduler rules live in `OnLogin.txt`, so the updated file has to
 > be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
