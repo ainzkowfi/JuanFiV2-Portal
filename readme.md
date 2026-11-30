@@ -52,6 +52,17 @@ Commit the new tokens afterwards so the repo matches what the router serves.
 
 > ⚠️ Make sure your MikroTik user has full admin access for JuanFi e-loading to work properly.
 
+## Session files
+
+`data/<mac>.txt` holds `code#valid-until` and is what RESUME and the validity
+line read. If it is deleted by accident:
+
+- the status page falls back to the router's remaining session time instead of
+  showing a dash (and says `No expiry` for an unlimited session), persisting
+  that answer for the next reload;
+- the next login rebuilds the file from the user's scheduler `next-run` without
+  adding time, so the scheduler and the portal agree again.
+
 ## Testing without a router
 
 `mock-router/` serves `hotspot/` and answers the hotspot and vendo endpoints

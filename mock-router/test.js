@@ -160,7 +160,7 @@ function simulatorChecks() {
 
   const noExt = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 0,
-    hasScheduler: true, schedulerIntervalMin: 40, nowMs: now
+    hasScheduler: true, schedulerIntervalMin: 40, fileExists: true, nowMs: now
   });
   check("non-extension login leaves a live scheduler alone",
     noExt.scheduler === null && noExt.contents === null, noExt.reason);
@@ -176,6 +176,16 @@ function simulatorChecks() {
     fileExists: true, nowMs: now
   });
   check("an existing session file is not overwritten", existing.contents === null);
+
+  const healed = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 60,
+    hasScheduler: true, schedulerIntervalMin: 40,
+    schedulerStartedAtMs: now - 10 * 60000, fileExists: false, nowMs: now
+  });
+  eq("a deleted file is rebuilt from the scheduler next-run",
+    healed.contents, "VC111111#" + sim.formatRosTime(now + 30 * 60000));
+  check("healing does not create or change a scheduler", healed.scheduler === null,
+    healed.reason);
 
   eq("logout by the customer does not touch the scheduler",
     sim.onLogout({ cause: "user logout", hasScheduler: true }).rescheduleSecs, null);
@@ -233,6 +243,21 @@ async function scenarios() {
   check("logged-out status serves the login page",
     r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
   eq("logout keeps the session file", dataFile(mac), firstFile);
+
+  // Accidental deletion: the scheduler is still there and the next login
+  // rebuilds the record without adding time or growing the user list.
+  await request("POST", "/mock/deletefile");
+  eq("delete removes the file", dataFile(mac), null);
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("login after deletion still reaches status", r.headers.location, "/status");
+  const healedFile = dataFile(mac);
+  check("the deleted file comes back with the code and a date",
+    /^VC123456#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(healedFile || ""), healedFile);
+  const healedState = await state();
+  eq("healing leaves the scheduler interval alone",
+    healedState.schedulers.VC123456.intervalMin, 60);
 
   // Reuse: logging in again with the same code must not mint another user.
   const usersBefore = Object.keys((await state()).users).length;

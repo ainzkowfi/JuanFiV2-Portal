@@ -80,6 +80,7 @@ function parseComment(comment) {
 //   extCode              1 when the vendo marked this as an extension purchase
 //   hasScheduler         a validity scheduler already exists for this user
 //   schedulerIntervalMin that scheduler's current interval, in minutes
+//   schedulerStartedAtMs when it started (next-run = start + interval)
 //   fileExists           data/<mac>.txt already exists
 //   nowMs                clock used for the next-run stamp
 //
@@ -96,6 +97,9 @@ function onLogin(input) {
   const hasScheduler = !!input.hasScheduler;
   const fileExists = !!input.fileExists;
   const now = Number(input.nowMs) || Date.now();
+  // A scheduler keeps its start-date when extended, so next-run is measured
+  // from when it started, not from this login.
+  const start = Number(input.schedulerStartedAtMs) || now;
 
   const out = { contents: null, scheduler: null, reason: "" };
 
@@ -117,8 +121,20 @@ function onLogin(input) {
       out.scheduler = { create: true, intervalMin: interval };
       out.reason = "create scheduler";
     }
-    out.contents = user + "#" + formatRosTime(now + interval * 60000);
+    out.contents = user + "#" + formatRosTime(start + interval * 60000);
     return out;
+  }
+
+  // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the
+  // record from the scheduler's next-run without adding time, so a file
+  // deleted by hand comes back on the next login instead of staying gone.
+  if (hasScheduler && !fileExists) {
+    const interval = minutes(input.schedulerIntervalMin);
+    if (interval > 0) {
+      out.contents = user + "#" + formatRosTime(start + interval * 60000);
+      out.reason = "heal missing session file";
+      return out;
+    }
   }
 
   // Second branch: a code with no scheduler and no usable comment (a Winbox

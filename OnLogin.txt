@@ -94,3 +94,33 @@
     :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfSess . "] valid=[none]");
   }
 }
+
+# --- # Heal a missing session file ---
+# data/<mac>.txt can be deleted by hand, or lost to a failed write. That used
+# to be permanent: the first block only writes when a scheduler is created or
+# extended, so the next login skipped the file and the portal could only show a
+# dash. The scheduler is still the authority, so rebuild its next-run record
+# without touching the interval or adding time.
+:if ($iUserReg != "") do={
+  :local hMac $"mac-address";
+  :local hNoCol "";
+  :for i from=0 to=([:len $hMac] - 1) do={
+    :local chr [:pick $hMac $i]
+    :if ($chr = ":") do={ :set $chr "" }
+    :set hNoCol ($hNoCol . $chr)
+  }
+  :local hFile ($HSFilePath . "/data/" . $hNoCol . ".txt");
+  :if ([:len [/file find name=$hFile]] = 0) do={
+    :if ([/file find name="$HSFilePath/data"] = "") do={
+      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
+      :local hWait 3;
+      :while (($hWait > 0) and ([/file find name=("$HSFilePath/data/.keep")] = "")) do={ :set hWait ($hWait - 1); :delay 1s };
+      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
+    }
+    /file print file=$hFile where name="dummyfile";
+    :local hTry 10;
+    :while (($hTry > 0) and ([/file find name=$hFile] = "")) do={ :set hTry ($hTry - 1); :delay 1s };
+    :do { /file set $hFile contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file heal failed") };
+    :if ([:len [/file find name=$hFile]] > 0) do={ :log info ("On-Login(" . $user . "): healed session file [" . $hFile . "]") };
+  }
+}

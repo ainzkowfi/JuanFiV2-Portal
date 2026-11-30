@@ -2864,19 +2864,54 @@ function showValidity() {
 		// means the date is stale, never that the customer is out of time.
 		var ours = (!fileVoucher || !voucher || fileVoucher === voucher);
 		if (!ours || t.getTime() < new Date().getTime()) {
-			if (fallbackValidity()) { d.resolve(); } else { renderExpiration("No expiry"); d.resolve(); }
+			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { renderExpiration("No expiry"); d.resolve(); }
 			return;
 		}
 		renderExpiration(formatExpiryLeft(t));
 		d.resolve();
 		})
 		.fail(function () {
-			if (fallbackValidity()) { d.resolve(); } else { d.reject(); } });
+			// The file is gone (deleted by hand, or a write that never landed),
+			// but the router is still serving this client's session. The
+			// remaining seconds on the status page are the truth; only when
+			// there is no status fact at all is the screen allowed to give up.
+			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); } });
 	return d.promise();
+}
+
+// If data/<mac>.txt is missing (deleted by hand, or a failed write on the
+// router), the status page still knows how long the session has left. Use
+// that instead of a dash, and persist it so a later pause/reload can show the
+// same answer. Only the status view has a trustworthy sessiontime: on the
+// login/paused shells it belongs to a different page and would be stale.
+function renderValidityFromSession() {
+	try {
+		if (typeof STATE !== 'undefined' && STATE !== "status") { return false; }
+	} catch (e) { return false; }
+	var raw = "";
+	try { raw = (window.sessiontime == null) ? "" : String(window.sessiontime).trim(); } catch (e) { return false; }
+	if (raw === "") { return false; }
+	var secs = parseInt(raw, 10);
+	// 0 (and an omitted value) means unlimited on this firmware, the same rule
+	// startCountdown() uses. Remember it so the next reload does not fall back
+	// to a dash for a code that has no expiry at all.
+	if (raw === "0" || secs === 0) {
+		try { setVouchValue(voucher, "validity", "none"); } catch (e2) {}
+		renderExpiration("No expiry");
+		return true;
+	}
+	if (!isFinite(secs) || secs < 0) { return false; }
+	var t = new Date(new Date().getTime() + secs * 1000);
+	try { setVouchValue(voucher, "validity", String(t.getTime())); } catch (e3) {}
+	renderExpiration(formatExpiryLeft(t));
+	return true;
 }
 
 function fallbackValidity() {
 	var validity = getVouchValue(voucher, "validity");
+	// renderValidityFromSession() stores "none" for a code the router reports
+	// as unlimited, so a reload can repeat "No expiry" without asking again.
+	if (validity === "none") { renderExpiration("No expiry"); return true; }
 	if (validity != null) {
 		var t = new Date(parseInt(validity, 10));
 		if (!isFinite(t.getTime())) {

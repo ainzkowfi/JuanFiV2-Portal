@@ -433,6 +433,12 @@ const server = http.createServer(function (req, res) {
     }
     return text(res, code + " (" + minutes + " min)");
   }
+  if (p === "/mock/deletefile") {
+    // Simulate deleting data/<mac>.txt by hand. The scheduler stays, which is
+    // exactly the state the heal branch in OnLogin.txt is there for.
+    removeDataFile(mac);
+    return text(res, "deleted " + macNoColon(mac) + ".txt");
+  }
   if (p === "/mock/session") {
     const s = liveSession(mac);
     return text(res, JSON.stringify({
@@ -578,19 +584,27 @@ const server = http.createServer(function (req, res) {
         extCode: comment ? comment.extCode : 0,
         hasScheduler: hasScheduler,
         schedulerIntervalMin: hasScheduler ? state.schedulers[code].intervalMin : 0,
+        schedulerStartedAtMs: hasScheduler ? state.schedulers[code].startedAt : 0,
         fileExists: !!readDataFile(mac),
         nowMs: Date.now()
       });
       if (sim.scheduler) {
+        // An extension keeps the original start-date, as OnLogin.txt does.
         state.schedulers[code] = {
           intervalMin: sim.scheduler.intervalMin,
-          startedAt: Date.now()
+          startedAt: sim.scheduler.create
+            ? Date.now()
+            : state.schedulers[code].startedAt
         };
         saveState();
       }
       if (sim.contents) { writeDataFile(mac, sim.contents); }
       const creditedMin = sim.scheduler ? sim.scheduler.intervalMin : limitMin;
-      const expiresAt = Date.now() + creditedMin * 60000;
+      // A live scheduler's next-run is the real expiry; re-logins and healed
+      // files must not pretend the session restarted at full length.
+      const expiresAt = hasScheduler
+        ? state.schedulers[code].startedAt + state.schedulers[code].intervalMin * 60000
+        : Date.now() + creditedMin * 60000;
       sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
       return redirect(res, "/status");
     });

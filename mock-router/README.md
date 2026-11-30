@@ -47,6 +47,7 @@ served straight out of `hotspot/`, so edits show up on reload.
 - `GET /mock/voucher?minutes=60` — mint a code with that much validity.
 - `GET /mock/voucher?minutes=60&usrTime=0` — a code that gets a `#none` file.
 - `POST /mock/logout` — end this browser's session (the file stays).
+- `POST /mock/deletefile` — delete `data/<mac>.txt`, keeping the scheduler.
 - `POST /mock/expire` — run the router timeout now, dropping session and file.
 - `GET /mock/session` — session, scheduler and session-file text as JSON.
 - `POST /mock/reset` — wipe sessions, schedulers, codes and `data/`.
