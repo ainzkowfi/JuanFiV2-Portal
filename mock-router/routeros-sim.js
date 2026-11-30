@@ -159,20 +159,22 @@ function onLogin(input) {
   const out = { contents: null, scheduler: null, reason: "" };
 
   // First branch: an expiry-bearing code, with or without an extension.
+  // `limit` is used only as the >0 gate below; every interval comes from the
+  // sale comment, never from limit-uptime.
   if (limit > 0 && usrTime > 0 && (!hasScheduler || extCode === 1)) {
     let interval;
     if (hasScheduler) {
       // Extension: add the purchased minutes to the scheduler's remaining
-      // interval, never dropping below the profile's limit-uptime.
+      // interval. limit-uptime only gates this branch; it never raises the
+      // interval, or a wiped code would get a countdown from it again.
       interval = minutes(input.schedulerIntervalMin) + usrTime;
-      if (limit > interval) { interval = limit; }
       out.scheduler = { create: false, intervalMin: interval };
       out.reason = "extend existing scheduler";
     } else {
-      // Fresh scheduler. The script adds the limit on top when it is larger
-      // than the purchased time, so the stamp matches its next-run.
+      // Fresh scheduler: exactly the purchased time. limit-uptime is not added
+      // even when it is larger, so the expiry never matches the user's
+      // remaining time.
       interval = usrTime;
-      if (limit > usrTime) { interval = limit + usrTime; }
       out.scheduler = { create: true, intervalMin: interval };
       out.reason = "create scheduler";
     }

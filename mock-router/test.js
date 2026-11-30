@@ -144,10 +144,12 @@ function simulatorChecks() {
   const longer = sim.onLogin({
     user: "VC111111", limitUptimeMin: 1440, usrTimeMin: 60, nowMs: now
   });
-  check("limit longer than purchase adds them together",
+  check("limit-uptime larger than the purchase is never added",
     longer.scheduler && longer.scheduler.create &&
-    longer.scheduler.intervalMin === 1500,
+    longer.scheduler.intervalMin === 60,
     JSON.stringify(longer.scheduler));
+  eq("the expiry is the sale time, not limit-uptime",
+    longer.contents, "VC111111#" + sim.formatRosTime(now + 60 * 60000));
 
   const extend = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 1,
@@ -157,6 +159,13 @@ function simulatorChecks() {
     extend.scheduler && !extend.scheduler.create &&
     extend.scheduler.intervalMin === 70,
     JSON.stringify(extend.scheduler));
+
+  const noFloor = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 1440, usrTimeMin: 10, extCode: 1,
+    hasScheduler: true, schedulerIntervalMin: 5, nowMs: now
+  });
+  eq("an extension is not raised to limit-uptime",
+    noFloor.scheduler && noFloor.scheduler.intervalMin, 15);
 
   const noExt = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 0,
@@ -218,6 +227,15 @@ function simulatorChecks() {
   const wiped = sim.onLogin({ user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, nowMs: now });
   eq("a wiped code records an unlimited session", wiped.contents, "VC111111#none");
   check("a wiped code creates no scheduler", wiped.scheduler === null, wiped.reason);
+
+  // Even a long limit-uptime left on the user must not become an expiry.
+  const wipedBig = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 1440, usrTimeMin: 0, nowMs: now
+  });
+  eq("a wiped code with a long limit still gets no expiry",
+    wipedBig.contents, "VC111111#none");
+  check("a wiped code with a long limit creates no scheduler",
+    wipedBig.scheduler === null, wipedBig.reason);
 
   eq("logout by the customer does not touch the scheduler",
     sim.onLogout({ cause: "user logout", hasScheduler: true }).rescheduleSecs, null);
@@ -313,6 +331,10 @@ async function scenarios() {
   const wipedState = await state();
   check("both records gone creates no scheduler", !wipedState.schedulers.VC123456,
     JSON.stringify(wipedState.schedulers));
+  r = await request("GET", "/mock/session");
+  const wipedSess = JSON.parse(r.body);
+  eq("both records gone leaves the session unlimited, not limit-uptime",
+    wipedSess.leftSecs, null);
 
   // Coin flow: open the slot, drop a coin, confirm, credit an existing code.
   r = await request("POST", "/topUp", { json: { voucher: "" } });

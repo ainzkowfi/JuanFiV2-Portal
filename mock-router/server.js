@@ -149,6 +149,11 @@ function clientMac(req, res) {
   return mac;
 }
 
+// null means an unlimited session: there is no countdown to report.
+function leftSecs(expiresAt) {
+  return isFinite(expiresAt) ? Math.round((expiresAt - Date.now()) / 1000) : null;
+}
+
 function macNoColon(mac) {
   return String(mac).split(":").join("");
 }
@@ -242,7 +247,11 @@ function loginPage(req, mac, error) {
 function statusPage(req, mac, session) {
   const vars = baseVars(req, mac);
   vars["username-esc"] = encodeURIComponent(session.user);
-  vars["session-time-left-secs"] = String(Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000)));
+  // Unlimited sessions send no countdown: leaving the placeholder makes the
+  // page treat it as "router sent nothing", as an unlimited hotspot does.
+  if (isFinite(session.expiresAt)) {
+    vars["session-time-left-secs"] = String(Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000)));
+  }
   vars["bytes-in-nice"] = "1.2 MiB";
   vars["bytes-out-nice"] = "8.4 MiB";
   if (state.refreshTimeoutSecs > 0) {
@@ -405,9 +414,9 @@ const server = http.createServer(function (req, res) {
       schedulers: state.schedulers,
       sessionFile: readDataFile(mac),
       slot: state.slot,
-      session: s ? { user: s.user, leftSecs: Math.round((s.expiresAt - Date.now()) / 1000) } : null,
+      session: s ? { user: s.user, leftSecs: leftSecs(s.expiresAt) } : null,
       sessions: Array.from(sessions.entries()).map(function (e) {
-        return { mac: e[0], user: e[1].user, leftSecs: Math.round((e[1].expiresAt - Date.now()) / 1000) };
+        return { mac: e[0], user: e[1].user, leftSecs: leftSecs(e[1].expiresAt) };
       })
     }, null, 2), 200);
   }
@@ -455,7 +464,7 @@ const server = http.createServer(function (req, res) {
     return text(res, JSON.stringify({
       mac: mac,
       user: s ? s.user : null,
-      leftSecs: s ? Math.round((s.expiresAt - Date.now()) / 1000) : 0,
+      leftSecs: s ? leftSecs(s.expiresAt) : 0,
       scheduler: s && state.schedulers[s.user] ? state.schedulers[s.user] : null,
       file: readDataFile(mac)
     }, null, 2), 200);
@@ -618,12 +627,13 @@ const server = http.createServer(function (req, res) {
         saveState();
       }
       if (sim.contents) { writeDataFile(mac, sim.contents); }
-      const creditedMin = sim.scheduler ? sim.scheduler.intervalMin : limitMin;
-      // A live scheduler's next-run is the real expiry; re-logins and healed
-      // files must not pretend the session restarted at full length.
-      const expiresAt = hasScheduler
-        ? state.schedulers[code].startedAt + state.schedulers[code].intervalMin * 60000
-        : Date.now() + creditedMin * 60000;
+      // The expiry is only ever the scheduler's next-run. With no scheduler
+      // the session is unlimited: limit-uptime is a gate, never a countdown,
+      // so a wiped code cannot get a fresh expiry from the time left on it.
+      const sch = state.schedulers[code];
+      const expiresAt = sch
+        ? sch.startedAt + sch.intervalMin * 60000
+        : Infinity;
       sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
       return redirect(res, "/status");
     });

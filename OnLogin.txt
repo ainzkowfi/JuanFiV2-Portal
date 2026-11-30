@@ -39,14 +39,14 @@
 
 # --- # Purchased time: create or extend the validity scheduler ---
 # FIX: validity must be >0, and only a live sale comment may start a countdown.
-# expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler. limit-uptime alone is
-# deliberately not enough: deleting a session's scheduler must never restart it.
+# expiry(>0) -> scheduler; non-expiry(0m) -> NO scheduler. limit-uptime is only
+# a yes/no gate here -- it is never added to an interval, so no expiry can ever
+# be re-derived from the remaining time on the user.
 :if (($iTimeMin>0) and ($iUsrTime>0) and (($iUserReg="") or ($iExtCode=1))) do={
   # --- # Extend User ---
   :if (($iUserReg!="") and ($iExtCode=1)) do={
     :local iTimeInt [/system scheduler get $user interval];
     :set iTimeInt ($iTimeInt+$iUsrTime);
-    :if ($iTimeMin>$iTimeInt) do={ :set iTimeInt $iTimeMin };
     # re-write start-date/start-time so next-run recomputes (interval alone won't move it)
     :local sdBeg [/system scheduler get $user start-date];
     :local stBeg [/system scheduler get $user start-time];
@@ -57,7 +57,6 @@
   :local iTimeBeg [/system clock get time];
   :if ($iUserReg="") do={
     :local iTimeInt $iUsrTime;
-    :if ($iTimeMin>$iUsrTime) do={ :set iTimeInt ($iTimeMin+$iUsrTime) };
     :do { /system scheduler add name="$user" interval=$iTimeInt \
       start-date=$iDateBeg start-time=$iTimeBeg disable=no \
       policy=ftp,read,write on-event=$jfEvent

@@ -64,8 +64,9 @@ line read. It and the validity scheduler back each other up:
 | both | writes `code#none` and creates nothing |
 
 Time is only credited from a live sale comment (the vendo writes one on a
-purchase or extension), never from `limit-uptime`. Deleting a record therefore
-cannot restart a countdown or hand out free time.
+purchase or extension), never from `limit-uptime`. `limit-uptime` is used only
+as a yes/no gate, so no expiry is ever built from the time left on the user, and
+deleting a record cannot restart a countdown or hand out free time.
 
 A missing file never shows as a dash either: the status page falls back to the
 router's remaining session time (and says `No expiry` for an unlimited
@@ -85,7 +86,7 @@ node mock-router/server.js
 # http://127.0.0.1:8080/       login page
 # http://127.0.0.1:8080/mock   insert coins, mint codes, reset
 
-node mock-router/test.js      # 72 checks: login, session file, coins, expiry
+node mock-router/test.js      # 77 checks: login, session file, coins, expiry
 ```
 
 It is a browser stand-in only — it does not run RouterOS, the event scripts or
