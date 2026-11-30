@@ -1250,10 +1250,24 @@ body.haze-in #ratesSection { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1
 #ratesBody .table-responsive { animation: fadeIn 260ms ease-out backwards; }
 @keyframes fadeIn { from { opacity: 0; } }
 
+/* -- 9. Expiry value. It is read asynchronously (session file, then /status) and
+      lands after the card is already on screen, so the dash it replaces used to
+      be swapped for text in a single frame. A short fade-and-drop makes the
+      arrival read as an update instead of a flicker. `backwards`, transform
+      only: nothing is left behind that could form a stacking context. */
+@keyframes valIn { from { opacity: 0; transform: translateY(-3px); } }
+.metaval.val-in { animation: valIn 220ms cubic-bezier(.22, 1, .36, 1) backwards; }
+
+/* -- 10. Voucher error. jQuery .show() flips it from display:none to a rendered
+      box, which used to drop a whole red line of text under the pill at once. */
+@keyframes errIn { from { opacity: 0; transform: translateY(-4px); } }
+#voucherErr { animation: errIn 200ms cubic-bezier(.22, 1, .36, 1) backwards; }
+
 @media (prefers-reduced-motion: reduce) {
     body.haze-in #view-history, body.haze-in #view-bank,
     #memberSectionBody, #convertBody,
     body.coin-focus #coinDim,
-    body.haze-in #ratesSection, #ratesBody .table-responsive { animation: none !important; }
+    body.haze-in #ratesSection, #ratesBody .table-responsive,
+    .metaval.val-in, #voucherErr { animation: none !important; }
     #memberSection .member-chev, .memfield { transition: none !important; }
 }

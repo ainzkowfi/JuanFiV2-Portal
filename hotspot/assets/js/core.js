@@ -2791,8 +2791,20 @@ function parsedDate(ms) {
 }
 
 function renderExpiration(html) {
-	$("#expirationTime").html(html);
-	$("#expirationTimePaused").html(html);
+	// The expiry line is written twice: a dash (or nothing) on the first paint,
+	// then the real value once the session file -- or /status as a fallback --
+	// answers. Fade the dash into text instead of replacing it in one frame.
+	// Only a blank/dash line animates: a soft refresh that merely re-states the
+	// same time must not re-fade it every refresh-timeout. Display only.
+	$("#expirationTime, #expirationTimePaused").each(function () {
+		var was = this.innerHTML;
+		if (was === html) { return; }
+		this.innerHTML = html;
+		if (was !== "" && was !== "-") { return; }
+		this.classList.remove("val-in");
+		void this.offsetWidth;
+		this.classList.add("val-in");
+	});
 }
 
 function formatExpiryLeft(t) {
