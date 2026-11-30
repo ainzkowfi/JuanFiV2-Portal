@@ -59,6 +59,9 @@ var showConvertVoucher = true;
 // a supported case (the fallbacks above), malformed JSON is an operator error
 // and must not be silent - see the note at the parse below.
 var __settingsLoadError = "";
+// Shape problems found in an otherwise parseable settings.json. Kept apart
+// from __settingsLoadError so the message can say which key is wrong.
+var __settingsProblems = [];
 
 // settings.json used to be fetched with a SYNCHRONOUS XHR at module scope,
 // which blocked the main thread before anything painted. It is now an
@@ -88,6 +91,48 @@ function loadSettings() {
 	return d.promise();
 }
 
+// settings.json shape check. A wrong-typed key used to be dropped in
+// silence below, which is indistinguishable from a portal ignoring the file:
+// "isMultiVendo": "true" (string) simply did nothing, and a vendo entry with no
+// address surfaced only as a picker that would not connect. Returns readable
+// problems; the values that are usable are still applied, and
+// reportSettingsError() shows the first one.
+function validateSettings(obj) {
+	var p = [];
+	if (!obj || typeof obj !== "object" || obj instanceof Array) { return ["settings.json must be a JSON object"]; }
+	function wantBool(k) { if (k in obj && typeof obj[k] !== "boolean") { p.push(k + " must be true or false"); } }
+	function wantStr(k) { if (k in obj && typeof obj[k] !== "string") { p.push(k + " must be a string"); } }
+	wantBool("isMultiVendo"); wantBool("showMemberSection"); wantBool("showTrialLogin");
+	wantBool("trialNoExtend"); wantBool("macAsVoucherCode"); wantBool("showConvertVoucher");
+	wantStr("brandHeaderHtml"); wantStr("footerSocialUrl"); wantStr("footerSocialLabel");
+	wantStr("footerSocialIcon"); wantStr("currency"); wantStr("vendorIpAddress");
+	if ("multiVendoOption" in obj && [0, 1, 2].indexOf(obj.multiVendoOption) === -1) {
+		p.push("multiVendoOption must be 0, 1 or 2");
+	}
+	if ("multiVendoAddresses" in obj) {
+		if (!(obj.multiVendoAddresses instanceof Array)) {
+			p.push("multiVendoAddresses must be an array");
+		} else {
+			obj.multiVendoAddresses.forEach(function (v, i) {
+				var at = "multiVendoAddresses[" + i + "]";
+				if (!v || typeof v !== "object" || v instanceof Array) { p.push(at + " must be an object"); return; }
+				if (typeof v.vendoIp !== "string" || !v.vendoIp) { p.push(at + ".vendoIp is required"); }
+				if (obj.multiVendoOption === 1 && (typeof v.hotspotAddress !== "string" || !v.hotspotAddress)) {
+					p.push(at + ".hotspotAddress is required when multiVendoOption is 1");
+				}
+				if (obj.multiVendoOption === 2 && (typeof v.interfaceName !== "string" || !v.interfaceName)) {
+					p.push(at + ".interfaceName is required when multiVendoOption is 2");
+				}
+			});
+		}
+	}
+	if (obj.isMultiVendo === true && (!(obj.multiVendoAddresses instanceof Array) || !obj.multiVendoAddresses.length)) {
+		p.push("isMultiVendo is true but multiVendoAddresses is empty");
+	}
+	if (typeof obj.currency === "string" && obj.currency === "") { p.push("currency must not be empty"); }
+	return p;
+}
+
 function applySettings(text) {
 	try {
 		var __setJson = null;
@@ -101,6 +146,7 @@ function applySettings(text) {
 			__settingsLoadError = String((e3 && e3.message) || e3);
 		}
 		if (__setJson) {
+		__settingsProblems = validateSettings(__setJson);
 		if (typeof __setJson.isMultiVendo === "boolean") { isMultiVendo = __setJson.isMultiVendo; }
 		if (typeof __setJson.multiVendoOption === "number") { multiVendoOption = __setJson.multiVendoOption; }
 		if (__setJson.multiVendoAddresses instanceof Array) { multiVendoAddresses = __setJson.multiVendoAddresses; }
@@ -120,16 +166,23 @@ function applySettings(text) {
 }
 
 function reportSettingsError() {
-	if (!__settingsLoadError) { return; }
-	try { if (window.console && console.warn) { console.warn("portal: settings.json is not valid JSON, all settings fell back to defaults. " + __settingsLoadError); } } catch (e4) {}
+	var broken = !!__settingsLoadError;
+	var problems = __settingsProblems || [];
+	if (!broken && !problems.length) { return; }
+	var msg = broken
+		? "settings.json is not valid JSON, all settings fell back to defaults. " + __settingsLoadError
+		: "settings.json has " + problems.length + " problem(s): " + problems.join("; ");
+	try { if (window.console && console.warn) { console.warn("portal: " + msg); } } catch (e4) {}
 	// No $(function) wrapper: by the time this runs the whole script has
 	// evaluated and boot() is past the settings step, so the DOM is up.
 	try {
 		$.toast({
-			title: "Settings not applied",
-			content: "settings.json could not be read, so this portal is using built-in defaults.",
+			title: broken ? "Settings not applied" : "Check settings.json",
+			content: broken
+				? "settings.json could not be read, so this portal is using built-in defaults."
+				: "This portal could not use " + problems.length + " setting(s). First: " + problems[0],
 			type: "error",
-			delay: 9000
+			delay: broken ? 9000 : 7000
 		});
 	} catch (e6) {}
 }
@@ -586,6 +639,13 @@ function adoptScopedVoucher(fill) {
 // Voucher history: venue-scoped, max 30, newest first, a new entry pushes
 // the oldest out. List only, codes only (member usernames never recorded).
 var VOUCH_HISTORY_MAX = 30;
+// Codes older than these are dropped on the first read after the site scope
+// resolves. History is "codes I used", so 90 days is plenty; a banked code can
+// sit unused for longer, hence the wider window. Without this the lists (and
+// their quota use) only ever grew on a phone that never cleared storage.
+var VOUCH_HISTORY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+var VOUCH_BANK_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+var __vouchPruned = false;
 var __pendingHistPush = [];
 function siteScopeReady() { try { return typeof siteIdSuffix !== 'undefined' && !!siteIdSuffix; } catch (e) { return false; } }
 // Site ID missing => the scope would be the shared "ERROR SITE ID" bucket, so
@@ -605,7 +665,38 @@ function flushPendingHistory() {
 	var q = __pendingHistPush; __pendingHistPush = [];
 	for (var i = 0; i < q.length; i++) { try { pushVoucherHistory(q[i]); } catch (e) {} }
 }
-function getVoucherHistory() { if (histBlocked()) { return []; } try { var h = JSON.parse(getStorageValue(scopedKey('voucherHistory')) || "[]"); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
+function pruneVoucherList(base, max, ttlMs) {
+	var raw = getStorageValue(scopedKey(base));
+	if (raw == null || raw === "") { return; }
+	var list;
+	try { list = JSON.parse(raw); } catch (e) { return; }
+	if (!(list instanceof Array) || !list.length) { return; }
+	var now = Date.now();
+	var out = [];
+	for (var i = 0; i < list.length && out.length < max; i++) {
+		var e = list[i];
+		if (!e || typeof e.v !== "string" || !e.v) { continue; }
+		// Entries without a usable timestamp cannot be aged out, so they are
+		// dropped too; every writer in this file stamps t.
+		var t = parseInt(e.t, 10);
+		if (!isFinite(t) || t <= 0 || now - t > ttlMs) { continue; }
+		out.push(e);
+	}
+	var before = "";
+	var after = "";
+	try { before = JSON.stringify(list); after = JSON.stringify(out); } catch (e2) { return; }
+	if (before !== after) { try { setStorageValue(scopedKey(base), after); } catch (e3) {} }
+}
+// One pass per page load, and only once the real site scope is known: the
+// "ERROR SITE ID" bucket is shared, so pruning it could delete another
+// venue's codes. Called from the two getters so every reader sees the result.
+function pruneVoucherStore() {
+	if (__vouchPruned || histBlocked()) { return; }
+	__vouchPruned = true;
+	try { pruneVoucherList('voucherHistory', VOUCH_HISTORY_MAX, VOUCH_HISTORY_TTL_MS); } catch (e) {}
+	try { pruneVoucherList('voucherBank', VOUCH_BANK_MAX, VOUCH_BANK_TTL_MS); } catch (e) {}
+}
+function getVoucherHistory() { if (histBlocked()) { return []; } pruneVoucherStore(); try { var h = JSON.parse(getStorageValue(scopedKey('voucherHistory')) || "[]"); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
 function pushVoucherHistory(vc) {
 	vc = String(vc || "").trim();
 	if (!vc) { return; }
@@ -687,7 +778,7 @@ function closeHistoryView() {
 // Voucher bank: saved codes clients want quick recall for. No router verify;
 // adding a code must never log the device in or touch the current session.
 var VOUCH_BANK_MAX = 50;
-function getVoucherBank() { if (histBlocked()) { return []; } try { var b = JSON.parse(getStorageValue(scopedKey('voucherBank')) || "[]"); return Array.isArray(b) ? b : []; } catch (e) { return []; } }
+function getVoucherBank() { if (histBlocked()) { return []; } pruneVoucherStore(); try { var b = JSON.parse(getStorageValue(scopedKey('voucherBank')) || "[]"); return Array.isArray(b) ? b : []; } catch (e) { return []; } }
 function bankHas(vc) { var b = getVoucherBank(); for (var i = 0; i < b.length; i++) { if (b[i] && b[i].v === vc) { return true; } } return false; }
 function addToVoucherBank(vc) {
 	vc = String(vc || "").trim();

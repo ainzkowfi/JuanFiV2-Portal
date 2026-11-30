@@ -1,0 +1,357 @@
+#!/usr/bin/env node
+"use strict";
+
+// End-to-end regression for the flows the recent fixes touched: login, the
+// session file, voucher reuse, the coin flow, pause/resume's data contract,
+// expiry and the OnLogin/OnLogout rules. It starts mock-router/server.js on a
+// throwaway port and state directory, drives it over HTTP, and exits non-zero
+// on the first failed check.
+//
+//   node mock-router/test.js
+//
+// Nothing here needs a browser, a router or an installed dependency.
+
+const http = require("http");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const crypto = require("crypto");
+const { spawn } = require("child_process");
+const sim = require("./routeros-sim");
+
+const SERVER = path.join(__dirname, "server.js");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "mock-router-"));
+const PORT = 20000 + Math.floor(Math.random() * 20000);
+const HOST = "127.0.0.1";
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(name, cond, detail) {
+  if (cond) {
+    passed++;
+    console.log("  ok   " + name);
+  } else {
+    failed++;
+    failures.push(name + (detail ? " (" + detail + ")" : ""));
+    console.log("  FAIL " + name + (detail ? " -- " + detail : ""));
+  }
+}
+
+function eq(name, actual, expected) {
+  check(name, actual === expected, "expected " + JSON.stringify(expected) +
+    ", got " + JSON.stringify(actual));
+}
+
+function md5(s) {
+  return crypto.createHash("md5").update(s).digest("hex");
+}
+
+/* ------------------------------------------------------------- HTTP client */
+
+const jar = {};
+
+function request(method, pathname, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve, reject) {
+    const headers = Object.assign({}, opts.headers || {});
+    const cookies = Object.keys(jar).map(function (k) {
+      return k + "=" + encodeURIComponent(jar[k]);
+    });
+    if (cookies.length) { headers.Cookie = cookies.join("; "); }
+    let body = "";
+    if (opts.form) {
+      body = new URLSearchParams(opts.form).toString();
+      headers["Content-Type"] = "application/x-www-form-urlencoded";
+    } else if (opts.json) {
+      body = JSON.stringify(opts.json);
+      headers["Content-Type"] = "application/json";
+    }
+    if (body) { headers["Content-Length"] = Buffer.byteLength(body); }
+    const req = http.request({
+      host: HOST, port: PORT, method: method, path: pathname, headers: headers
+    }, function (res) {
+      const set = res.headers["set-cookie"] || [];
+      set.forEach(function (line) {
+        const m = /^([^=]+)=([^;]*)/.exec(line);
+        if (m && m[1] === "jf_mac") { jar.jf_mac = decodeURIComponent(m[2]); }
+      });
+      let buf = "";
+      res.on("data", function (c) { buf += c; });
+      res.on("end", function () {
+        resolve({ status: res.statusCode, headers: res.headers, body: buf });
+      });
+    });
+    req.on("error", reject);
+    if (body) { req.write(body); }
+    req.end();
+  });
+}
+
+function state() {
+  return request("GET", "/mock/state").then(function (r) {
+    return JSON.parse(r.body);
+  });
+}
+
+function dataFile(mac) {
+  const name = String(mac).split(":").join("") + ".txt";
+  try {
+    return fs.readFileSync(path.join(TMP, "data", name), "utf8");
+  } catch (e) {
+    return null;
+  }
+}
+
+function waitForServer(child) {
+  return new Promise(function (resolve, reject) {
+    let buf = "";
+    const timer = setTimeout(function () {
+      reject(new Error("server did not start: " + buf));
+    }, 8000);
+    child.stdout.on("data", function (c) {
+      buf += c;
+      if (buf.indexOf("mock hotspot on") >= 0) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.stderr.on("data", function (c) { buf += c; });
+    child.on("exit", function (code) {
+      clearTimeout(timer);
+      reject(new Error("server exited " + code + ": " + buf));
+    });
+  });
+}
+
+/* ------------------------------------------------------- simulator checks */
+
+function simulatorChecks() {
+  console.log("\nRouterOS session rules (OnLogin.txt / OnLogout.txt)");
+
+  const now = Date.UTC(2026, 10, 30, 1, 0, 0);
+
+  const fresh = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 60, nowMs: now
+  });
+  check("new code gets a scheduler", fresh.scheduler && fresh.scheduler.create,
+    fresh.reason);
+  check("new session file is user#next-run",
+    /^VC111111#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(fresh.contents || ""),
+    fresh.contents);
+
+  const longer = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 1440, usrTimeMin: 60, nowMs: now
+  });
+  check("limit longer than purchase adds them together",
+    longer.scheduler && longer.scheduler.create &&
+    longer.scheduler.intervalMin === 1500,
+    JSON.stringify(longer.scheduler));
+
+  const extend = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 1,
+    hasScheduler: true, schedulerIntervalMin: 40, nowMs: now
+  });
+  check("extension adds to the remaining interval",
+    extend.scheduler && !extend.scheduler.create &&
+    extend.scheduler.intervalMin === 70,
+    JSON.stringify(extend.scheduler));
+
+  const noExt = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 0,
+    hasScheduler: true, schedulerIntervalMin: 40, nowMs: now
+  });
+  check("non-extension login leaves a live scheduler alone",
+    noExt.scheduler === null && noExt.contents === null, noExt.reason);
+
+  const noExpiry = sim.onLogin({
+    user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0, nowMs: now
+  });
+  eq("Winbox code writes user#none", noExpiry.contents, "VC222222#none");
+  check("Winbox code creates no scheduler", noExpiry.scheduler === null);
+
+  const existing = sim.onLogin({
+    user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,
+    fileExists: true, nowMs: now
+  });
+  check("an existing session file is not overwritten", existing.contents === null);
+
+  eq("logout by the customer does not touch the scheduler",
+    sim.onLogout({ cause: "user logout", hasScheduler: true }).rescheduleSecs, null);
+  eq("session timeout nudges the scheduler 5s out",
+    sim.onLogout({ cause: "session timeout", hasScheduler: true }).rescheduleSecs, 5);
+  eq("session timeout with no scheduler does nothing",
+    sim.onLogout({ cause: "session timeout", hasScheduler: false }).rescheduleSecs, null);
+
+  eq("comment uptime 1d", sim.parseUptime("1d"), 1440);
+  eq("comment uptime none", sim.parseUptime("none"), 0);
+  eq("comment extCode", sim.parseComment("30m#5#1#NETBRO").extCode, 1);
+}
+
+/* --------------------------------------------------------------- scenarios */
+
+async function scenarios() {
+  console.log("\nPortal and session flows");
+
+  let r = await request("GET", "/login");
+  eq("login page is served", r.status, 200);
+  check("login page carries the marker core.js keys on",
+    r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
+
+  const chapId = (/window\.chapId = "([^"]*)"/.exec(r.body) || [])[1] || "";
+  const challenge = (/window\.chapChallenge = "([^"]*)"/.exec(r.body) || [])[1] || "";
+  const mac = jar.jf_mac;
+  check("the mock minted a 6-octet MAC", /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(mac || ""), mac);
+
+  const password = md5(chapId + "VC123456" + challenge);
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: password }
+  });
+  eq("CHAP login redirects to status", r.status, 302);
+  eq("login lands on /status", r.headers.location, "/status");
+  const firstFile = dataFile(mac);
+  check("session file records the code",
+    /^VC123456#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(firstFile || ""), firstFile);
+
+  r = await request("GET", "/status");
+  eq("status page is served", r.status, 200);
+  const left = parseInt((/data-session-time="(\d+)"/.exec(r.body) || [])[1], 10);
+  check("status shows about 60 minutes left", left >= 3595 && left <= 3600, String(left));
+  check("status names the voucher", r.body.indexOf("VC123456") >= 0);
+
+  r = await request("GET", "/mock/session");
+  const sess = JSON.parse(r.body);
+  eq("mock/session exposes the same file", sess.file, firstFile);
+  check("the first session created a scheduler", !!sess.scheduler, r.body);
+
+  // Logout keeps the file: that is what RESUME reads, and the code stays
+  // usable because the scheduler removes nothing here.
+  r = await request("POST", "/logout");
+  eq("logout redirects to login", r.status, 302);
+  r = await request("GET", "/status");
+  check("logged-out status serves the login page",
+    r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
+  eq("logout keeps the session file", dataFile(mac), firstFile);
+
+  // Reuse: logging in again with the same code must not mint another user.
+  const usersBefore = Object.keys((await state()).users).length;
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("PAP login also reaches status", r.headers.location, "/status");
+  const usersAfter = Object.keys((await state()).users).length;
+  eq("reusing a code does not add a user", usersAfter, usersBefore);
+
+  // Coin flow: open the slot, drop a coin, confirm, credit an existing code.
+  r = await request("POST", "/topUp", { json: { voucher: "" } });
+  const topup = JSON.parse(r.body);
+  eq("topUp opens a slot", topup.status, "true");
+  const code = topup.voucher;
+
+  await request("POST", "/mock/insertcoin?value=5");
+  r = await request("POST", "/checkCoin", { json: {} });
+  const coin = JSON.parse(r.body);
+  eq("coin registered", coin.status, "true");
+  eq("a 5 peso coin adds 25 minutes", coin.validity, "25");
+  eq("coin time is reported in seconds", coin.timeAdded, "1500");
+
+  r = await request("POST", "/useVoucher", { json: {} });
+  eq("useVoucher succeeds", JSON.parse(r.body).status, "true");
+  const afterUse = await state();
+  eq("purchase credited the minted code", String(afterUse.users[code].minutes), "25");
+
+  // Reusing a code must extend it, not create a second entry.
+  const beforeReuse = Object.keys((await state()).users).length;
+  await request("POST", "/topUp", { json: { voucher: code } });
+  await request("POST", "/mock/insertcoin?value=5");
+  await request("POST", "/useVoucher", { json: {} });
+  const reused = await state();
+  eq("topping up an existing code does not grow the user list",
+    Object.keys(reused.users).length, beforeReuse);
+  eq("topping up an existing code adds time",
+    String(reused.users[code].minutes), "50");
+
+  // Convert: the source code is folded in and removed.
+  r = await request("GET", "/mock/voucher?minutes=10");
+  const source = r.body.split(" ")[0];
+  r = await request("GET", "/mock/voucher?minutes=10");
+  const target = r.body.split(" ")[0];
+  r = await request("POST", "/convertVoucher", {
+    json: { voucher: target, convertVoucher: source }
+  });
+  eq("convertVoucher succeeds", JSON.parse(r.body).status, "true");
+  const converted = await state();
+  eq("converted code carries both balances",
+    String(converted.users[target].minutes), "20");
+  check("the folded-in code is gone", !converted.users[source]);
+
+  // A Winbox-style code: limit-uptime but no comment, no scheduler yet.
+  // A fresh browser is required because OnLogin.txt leaves an existing
+  // data/<mac>.txt alone, exactly as the router would for a phone that is
+  // still holding a session file from the previous code.
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const winboxMac = jar.jf_mac;
+  r = await request("GET", "/mock/voucher?minutes=60&usrTime=0");
+  const winbox = r.body.split(" ")[0];
+  await request("POST", "/login", { form: { username: winbox, password: "" } });
+  eq("Winbox code writes a none session file", dataFile(winboxMac), winbox + "#none");
+
+  // Expiry: router-side timeout must drop the session and the file.
+  await request("POST", "/login", { form: { username: "VC123456", password: "" } });
+  check("session file exists before expiry", !!dataFile(winboxMac));
+  r = await request("POST", "/mock/expire");
+  eq("expire request succeeds", r.status, 200);
+  r = await request("GET", "/status");
+  check("expired client sees the login page",
+    r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
+  eq("expired session file is removed", dataFile(winboxMac), null);
+
+  // Settings and site id are what the portal reads at boot.
+  r = await request("GET", "/settings.json");
+  const settings = JSON.parse(r.body);
+  check("settings.json exists", !!settings && !!settings.multiVendoAddresses);
+  check("vendo IP points at this server",
+    settings.multiVendoAddresses[0].vendoIp === HOST + ":" + PORT,
+    settings.multiVendoAddresses[0].vendoIp);
+  const st = await state();
+  r = await request("GET", "/data/site-id.txt");
+  eq("site id file is served", r.body, st.siteId);
+}
+
+/* -------------------------------------------------------------------- main */
+
+(async function () {
+  simulatorChecks();
+
+  const child = spawn(process.execPath, [SERVER], {
+    cwd: path.dirname(__dirname),
+    env: Object.assign({}, process.env, {
+      PORT: String(PORT),
+      HOST: HOST,
+      MOCK_DIR: TMP,
+      MOCK_AUTO_USER: "1"
+    }),
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+
+  try {
+    await waitForServer(child);
+    await scenarios();
+  } catch (e) {
+    failed++;
+    failures.push(e && e.stack ? e.stack : String(e));
+    console.error("\n  ERROR " + (e && e.message ? e.message : e));
+  } finally {
+    child.kill();
+    try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) {}
+  }
+
+  console.log("\n" + passed + " passed, " + failed + " failed");
+  if (failed) {
+    console.log("\nFailures:");
+    failures.forEach(function (f) { console.log("  - " + f); });
+    process.exit(1);
+  }
+})();

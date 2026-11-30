@@ -297,6 +297,14 @@ template { display: none; }
     to { background-position: 0 0; }
 }
 
+/* core.css has two reduced-motion blocks of its own, but these base rules are
+   outside them: the bar eased its width and the stripes ran forever for a
+   customer who had asked the phone for less motion. */
+@media (prefers-reduced-motion: reduce) {
+    .progress-bar { transition: none !important; }
+    .progress-bar-animated { animation: none !important; }
+}
+
 /* ---- tables ---- */
 .table {
     width: 100%;

@@ -25,11 +25,15 @@ const http = require("http");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const routeros = require("./routeros-sim");
 
 const REPO = path.resolve(__dirname, "..");
 const PORTAL = path.join(REPO, "hotspot");
-const DATA_DIR = path.join(__dirname, "data");
-const STATE_FILE = path.join(__dirname, "state.json");
+// MOCK_DIR keeps tests off the developer's own state.json and data/ folder.
+const MOCK_DIR = process.env.MOCK_DIR ? path.resolve(process.env.MOCK_DIR) : __dirname;
+const DATA_DIR = path.join(MOCK_DIR, "data");
+const STATE_FILE = path.join(MOCK_DIR, "state.json");
+try { fs.mkdirSync(MOCK_DIR, { recursive: true }); } catch (e) {}
 
 const PORT = parseInt(process.env.PORT || "8080", 10);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -40,8 +44,6 @@ const AUTO_USER = process.env.MOCK_AUTO_USER !== "0";
 const DEFAULT_MINUTES = parseInt(process.env.MOCK_MINUTES || "60", 10);
 // Point the vendo endpoints (and settings.json's vendoIp) at this server.
 const VENDO_SELF = process.env.MOCK_VENDO !== "0";
-
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 function defaultState() {
   return {
@@ -60,10 +62,16 @@ function defaultState() {
       { name: "P20", price: 20, time: 140, expiry: 2880 }
     ],
     // code -> minutes of validity. AUTO_USER creates these on first login.
+    // An optional comment ("1d#5#0#NETBRO") is what OnLogin.txt reads for the
+    // purchased time and the extension flag; without one the code thinks its
+    // whole validity was purchased.
     users: {
       "VC123456": { minutes: 60 },
       "VC654321": { minutes: 240 }
     },
+    // code -> { intervalMin, startedAt }: the validity scheduler OnLogin.txt
+    // creates. Persisted so a mock restart does not forget a live expiry.
+    schedulers: {},
     slot: null
   };
 }
@@ -74,6 +82,8 @@ try {
 } catch (e) {
   state = defaultState();
 }
+if (!state.schedulers) { state.schedulers = {}; }
+if (!state.users) { state.users = {}; }
 
 function saveState() {
   try {
@@ -87,18 +97,6 @@ const sessions = new Map();
 const chaps = new Map();
 
 /* ---------------------------------------------------------------- helpers */
-
-function pad(n) {
-  return (n < 10 ? "0" : "") + n;
-}
-
-// RouterOS next-run style, e.g. "nov/29 23:41:07". core.js parseValidity()
-// accepts this form.
-function rosTime(ms) {
-  const d = new Date(ms);
-  return MONTHS[d.getMonth()] + "/" + pad(d.getDate()) + " " +
-    pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
-}
 
 function md5(s) {
   return crypto.createHash("md5").update(s).digest("hex");
@@ -260,11 +258,24 @@ function liveSession(mac) {
   const s = sessions.get(mac);
   if (!s) { return null; }
   if (Date.now() >= s.expiresAt) {
-    sessions.delete(mac);
-    removeDataFile(mac);
+    expireSession(mac, s);
     return null;
   }
   return s;
+}
+
+// What the router does when limit-uptime runs out: OnLogout.txt reschedules
+// the validity scheduler 5s out and its on-event removes the session file.
+// The mock skips the 5s wait and removes the file at once.
+function expireSession(mac, s) {
+  sessions.delete(mac);
+  const sch = s && state.schedulers[s.user];
+  if (sch) {
+    const r = routeros.onLogout({ cause: "session timeout", hasScheduler: true });
+    if (r.rescheduleSecs != null) { sch.intervalMin = r.rescheduleSecs / 60; }
+    saveState();
+  }
+  removeDataFile(mac);
 }
 
 function dataFile(mac) {
@@ -275,9 +286,14 @@ function ensureDataDir() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 }
 
-function writeDataFile(mac, user, expiresAt) {
+// Write the exact text OnLogin.txt would have written, not a reconstruction.
+function writeDataFile(mac, contents) {
   ensureDataDir();
-  try { fs.writeFileSync(dataFile(mac), user + "#" + rosTime(expiresAt)); } catch (e) {}
+  try { fs.writeFileSync(dataFile(mac), contents); } catch (e) {}
+}
+
+function readDataFile(mac) {
+  try { return fs.readFileSync(dataFile(mac), "utf8"); } catch (e) { return null; }
 }
 
 function removeDataFile(mac) {
@@ -384,6 +400,8 @@ const server = http.createServer(function (req, res) {
       mac: mac,
       siteId: state.siteId,
       users: state.users,
+      schedulers: state.schedulers,
+      sessionFile: readDataFile(mac),
       slot: state.slot,
       session: s ? { user: s.user, leftSecs: Math.round((s.expiresAt - Date.now()) / 1000) } : null,
       sessions: Array.from(sessions.entries()).map(function (e) {
@@ -403,8 +421,33 @@ const server = http.createServer(function (req, res) {
   if (p === "/mock/voucher") {
     const minutes = parseInt(u.searchParams.get("minutes") || "60", 10);
     const code = mintCode();
-    ensureUser(code, minutes);
+    const rec = ensureUser(code, minutes);
+    // usrTime models the purchased part of the code; ext=1 marks an extension
+    // exactly as the vendo's user comment would. Without either, the code
+    // behaves like a plain vendo voucher (all of its time is purchased).
+    if (u.searchParams.has("usrTime") || u.searchParams.has("ext")) {
+      const usr = parseInt(u.searchParams.get("usrTime") || "0", 10) || 0;
+      const ext = u.searchParams.get("ext") === "1" ? 1 : 0;
+      rec.comment = usr + "m#0#" + ext + "#MOCK";
+      saveState();
+    }
     return text(res, code + " (" + minutes + " min)");
+  }
+  if (p === "/mock/session") {
+    const s = liveSession(mac);
+    return text(res, JSON.stringify({
+      mac: mac,
+      user: s ? s.user : null,
+      leftSecs: s ? Math.round((s.expiresAt - Date.now()) / 1000) : 0,
+      scheduler: s && state.schedulers[s.user] ? state.schedulers[s.user] : null,
+      file: readDataFile(mac)
+    }, null, 2), 200);
+  }
+  if (p === "/mock/expire") {
+    // Simulate the router's limit-uptime timeout without waiting an hour.
+    const s = sessions.get(mac);
+    if (s) { s.expiresAt = Date.now() - 1; liveSession(mac); }
+    return text(res, s ? "expired" : "no session");
   }
   if (p === "/mock/logout") {
     sessions.delete(mac);
@@ -522,10 +565,33 @@ const server = http.createServer(function (req, res) {
         return redirect(res, "/login?error=" + encodeURIComponent(msg));
       }
       const rec = ensureUser(code, DEFAULT_MINUTES);
-      const minutes = parseInt(rec.minutes, 10) || DEFAULT_MINUTES;
-      const expiresAt = Date.now() + minutes * 60000;
+      const parsed = parseInt(rec.minutes, 10);
+      const limitMin = isFinite(parsed) ? parsed : DEFAULT_MINUTES;
+      const comment = routeros.parseComment(rec.comment);
+      const hasScheduler = !!state.schedulers[code];
+      // Run the same branch OnLogin.txt would: the file contents, whether a
+      // scheduler is created, and how much time the code is credited with.
+      const sim = routeros.onLogin({
+        user: code,
+        limitUptimeMin: limitMin,
+        usrTimeMin: comment ? comment.usrTimeMin : limitMin,
+        extCode: comment ? comment.extCode : 0,
+        hasScheduler: hasScheduler,
+        schedulerIntervalMin: hasScheduler ? state.schedulers[code].intervalMin : 0,
+        fileExists: !!readDataFile(mac),
+        nowMs: Date.now()
+      });
+      if (sim.scheduler) {
+        state.schedulers[code] = {
+          intervalMin: sim.scheduler.intervalMin,
+          startedAt: Date.now()
+        };
+        saveState();
+      }
+      if (sim.contents) { writeDataFile(mac, sim.contents); }
+      const creditedMin = sim.scheduler ? sim.scheduler.intervalMin : limitMin;
+      const expiresAt = Date.now() + creditedMin * 60000;
       sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
-      writeDataFile(mac, code, expiresAt);
       return redirect(res, "/status");
     });
   }

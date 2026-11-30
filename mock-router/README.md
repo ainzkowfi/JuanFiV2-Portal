@@ -12,6 +12,19 @@ node mock-router/server.js
 
 No dependencies and no build step — plain Node (18+).
 
+## Regression tests
+
+```bash
+node mock-router/test.js
+```
+
+Starts the server on a throwaway port and state directory, then checks the
+flows the recent fixes touched: CHAP and PAP login, the session file, reusing
+a code, the coin flow, voucher conversion, the no-expiry `#none` file, expiry
+and the settings/site-id responses. It also unit-tests
+`routeros-sim.js`. Exits non-zero on the first failure, so it can run in CI
+without installing anything.
+
 ## What it answers
 
 | Route | Behaviour |
@@ -32,9 +45,12 @@ served straight out of `hotspot/`, so edits show up on reload.
 
 - `POST /mock/insertcoin?value=5` — drop a coin into the open slot.
 - `GET /mock/voucher?minutes=60` — mint a code with that much validity.
-- `POST /mock/logout` — end this browser's session.
-- `POST /mock/reset` — wipe sessions, codes and `data/`.
-- `GET /mock/state` — codes, slot, sessions and remaining seconds as JSON.
+- `GET /mock/voucher?minutes=60&usrTime=0` — a code that gets a `#none` file.
+- `POST /mock/logout` — end this browser's session (the file stays).
+- `POST /mock/expire` — run the router timeout now, dropping session and file.
+- `GET /mock/session` — session, scheduler and session-file text as JSON.
+- `POST /mock/reset` — wipe sessions, schedulers, codes and `data/`.
+- `GET /mock/state` — codes, schedulers, slot and sessions as JSON.
 
 The `/mock` page has buttons for all of these.
 
@@ -47,12 +63,19 @@ The `/mock` page has buttons for all of these.
 | `MOCK_AUTO_USER` | `1` | `0` makes unknown codes fail like a real hotspot |
 | `MOCK_MINUTES` | `60` | validity given to auto-created codes |
 | `MOCK_VENDO` | `1` | `0` leaves `settings.json` vendo IPs alone (then the coin flow needs a real ESP) |
+| `MOCK_DIR` | `mock-router/` | where `state.json` and `data/` live (tests use a temp dir) |
 
 ## What this cannot tell you
 
 It is a browser-side stand-in, not RouterOS. It cannot prove that `OnLogin.txt`
-/ `OnLogout.txt` run, that the scheduler removes a session, that `html-directory`
-is correct, or that a real vendo accepts the payloads. Those still need a router.
+/ `OnLogout.txt` actually run, that RouterOS creates the scheduler, that
+`html-directory` is correct, or that a real vendo accepts the payloads. Those
+still need a router.
+
+What it does now model is their decision table: `routeros-sim.js` turns the
+script branches into a pure function, and the server runs every login through
+it, so a session file here is the text the pasted script would write. The
+scheduler and `#none` behaviour are simulated, not executed.
 
 ## Useful checks
 
