@@ -1013,14 +1013,26 @@ function removeVouchValue(vc, suffix) { var k = vKey(vc, suffix); if (k) { remov
 // "A pause is pending, waiting for the CONNECT tap on the login page". It
 // never selects a view of its own: PAUSE ends the session and the login page it
 // lands on shows the code back in the box plus the CONNECT toast.
+//
+// The flag itself is venue-scoped, which is why PAUSE also parks three UNSCOPED
+// one-tab companions: the login page can run before /data/site-id.txt answers,
+// and a scoped read then lands in the "ERROR SITE ID" bucket and finds nothing.
+// __jfPauseCode is the code to put back, __jfPauseToast is the prompt (consumed
+// the first time it is shown, so a reload stays quiet) and __jfPauseHold keeps
+// the page from auto-connecting the session the customer deliberately stopped.
 function getPausedFlag() { return getStorageValue(scopedKey('isPaused')); }
 function setPausedFlag() { return setStorageValue(scopedKey('isPaused'), "1"); }
-function removePausedFlag() { return removeStorageValue(scopedKey('isPaused')); }
+function removePausedFlag() {
+	// The companions go with the flag: a hold left behind would keep the login
+	// page from ever auto-connecting again.
+	try { removeSessionValue("__jfPauseToast"); removeSessionValue("__jfPauseCode"); removeSessionValue("__jfPauseHold"); } catch (e) {}
+	return removeStorageValue(scopedKey('isPaused'));
+}
 // Deliberately UNSCOPED (like autoLoginTried): set before logout and read
 // after reload, potentially under a different site scope. Scoped reads used
-	function getReLoginFlag() { return getStorageValue('reLogin'); }
-	function setReLoginFlag() { return setStorageValue('reLogin', "1"); }
-	function removeReLoginFlag() { return removeStorageValue('reLogin'); }
+function getReLoginFlag() { return getStorageValue('reLogin'); }
+function setReLoginFlag() { return setStorageValue('reLogin', "1"); }
+function removeReLoginFlag() { return removeStorageValue('reLogin'); }
 
 // A member login is not a voucher. portal.html parks the account name it sent
 // before submitting, so a page that later sees the same name coming back from
@@ -1512,7 +1524,7 @@ function detectState() {
 			// Logged in, so a pause cannot be in effect (pausing ends the
 			// router session). Clear the flag here or the next login page keeps
 			// the CONNECT toast and skips its auto-login.
-			try { if (getPausedFlag() == "1") { removePausedFlag(); } } catch (e) {}
+			try { removePausedFlag(); } catch (e) {}
 			try {
 				var facts = parseStatusFacts(html);
 				if (facts.voucher && isMemberUser(facts.voucher)) {
@@ -2617,6 +2629,23 @@ function resumeSession() {
 		d.resolve();
 		return d.promise();
 	}
+	// The login page PAUSE just opened. Show the prompt once -- pause() parked it
+	// unscoped, because the scoped pause flag may not be readable yet -- and put
+	// the code it parked back in the box. Nothing is submitted: the customer
+	// taps CONNECT when they are ready.
+	try {
+		if (getSessionValue("__jfPauseToast") == "1") {
+			removeSessionValue("__jfPauseToast");
+			var parked = String(getSessionValue("__jfPauseCode") || "");
+			if (parked) {
+				voucher = parked;
+				try { prefillVoucherBox(parked); } catch (e) {}
+			}
+			try { $.toast({ title: 'Session paused', content: "Tap CONNECT again to continue with your remaining time", type: 'info', delay: 9000 }); } catch (e) {}
+			d.resolve();
+			return d.promise();
+		}
+	} catch (e) {}
 	// One-shot per tab: a reload after a failed submit lands back here
 	try {
 		if (autoLoginTried()) {
@@ -2624,19 +2653,21 @@ function resumeSession() {
 			return d.promise();
 		}
 	} catch (e) {}
-	// A paused session seen from the login page: PAUSE sends the customer here,
-	// and so does a refresh, a new tab, or coming back later. Put the code back
-	// in the box and say how to carry on. The marker stays set on purpose: it
-	// keeps this branch (no auto-login)
-	// on every reload until a login lands on the status view, which clears it.
-	if (getPausedFlag() == "1") {
+	// A paused session seen from the login page: a reload, a new tab, or coming
+	// back later. The hold (unscoped) and the scoped flag both keep this branch
+	// -- no auto-login -- until a login lands on the status view, which clears
+	// them. The prompt is NOT repeated here: it belongs to the pause itself and
+	// fired on every reload before.
+	var pauseHeld = false;
+	try { pauseHeld = (getSessionValue("__jfPauseHold") == "1"); } catch (e) {}
+	if (getPausedFlag() == "1" || pauseHeld) {
 		var pv = "";
-		try { pv = getActiveVoucher() || ""; } catch (e) {}
+		try { pv = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+		if (!pv) { try { pv = getActiveVoucher() || ""; } catch (e) {} }
 		if (pv) {
 			voucher = pv;
 			try { prefillVoucherBox(pv); } catch (e) {}
 		}
-		try { $.toast({ title: 'Session paused', content: "Tap CONNECT again to continue with your remaining time", type: 'info', delay: 9000 }); } catch (e) {}
 		d.resolve();
 		return d.promise();
 	}
@@ -3386,13 +3417,26 @@ function pause() {
 	// button only takes codes, so it is not marked paused: the marker would
 	// offer to resume whatever old voucher this phone still stores.
 	var isMember = !!window.__memberName;
+	// The code in hand beats the stored one: a login with a new code may not
+	// have been read back from the status page yet.
+	var vc = voucher || getActiveVoucher();
 	// PAUSE tears the coin flow down below (poll stopped, XHRs aborted, coins
 	// zeroed), so the unload guard must come off with it -- otherwise every
 	// later navigation asks to leave and PAUSE looks broken.
 	window.__coinInsertLive = false;
 	paintCoinLiveNote();
 	try { if (window.__logoutTimer) { clearTimeout(window.__logoutTimer); window.__logoutTimer = null; } } catch (e) {}
-	if (!isMember) { setPausedFlag(); }
+	if (!isMember) {
+		setPausedFlag();
+		// Unscoped on purpose: this page's venue scope is resolved, the login
+		// page's may not be when it runs, so the code, the prompt and the hold
+		// are parked where neither depends on /data/site-id.txt.
+		try {
+			setSessionValue("__jfPauseCode", String(vc || ""));
+			setSessionValue("__jfPauseHold", "1");
+			setSessionValue("__jfPauseToast", "1");
+		} catch (e) {}
+	}
 	// A coin session must not outlive the pause. Left running, the poll keeps
 	// ticking against a hidden panel and the wait-expiry branch auto-finalizes
 	// into a login the customer never asked for, silent re-charge.

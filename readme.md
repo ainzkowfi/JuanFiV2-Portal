@@ -99,10 +99,10 @@ device instead of answering "voucher in use", and the old device cannot
 auto-login itself back from its cookie.
 
 PAUSE has no screen of its own. It ends the router session and opens the login
-page with the code back in the voucher box and a toast asking for CONNECT
-again; the same happens on a refresh while paused. The pause marker stays set
-until a login reaches the status page, so the login page never auto-connects a
-session the customer deliberately stopped.
+page with the code back in the voucher box and a one-time toast asking for
+CONNECT again. The pause marker stays set until a login reaches the status page,
+so the login page never auto-connects a session the customer deliberately
+stopped; a later reload puts the code back without repeating the toast.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:
