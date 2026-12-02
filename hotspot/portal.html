@@ -253,7 +253,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=a5ced2db"></script>
+		<script src="assets/js/core.js?v=1a3dd7d8"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -306,6 +306,15 @@
 			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
+			// A code that still carries an unmerged purchase is one the box
+			// minted seconds ago, so the router may not have created its user
+			// yet and deserves one retry on an "invalid" reply. Park that
+			// verdict for the error path in core.js: a code the customer typed
+			// must never be resubmitted behind their back.
+			try {
+				if (getVouchValue(vc, "tempValidity") != null) { sessionStorage.setItem("__jfMintedSubmit", vc); }
+				else { sessionStorage.removeItem("__jfMintedSubmit"); }
+			} catch (e) { }
 		mergeTempValidity(vc);
 			// The code just submitted IS this phone's voucher from now on. It used
 			// to be adopted only from the status page, so on any router whose

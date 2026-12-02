@@ -2560,11 +2560,17 @@ function resumeSession() {
 		} else if (em.indexOf("invalid username or password") !== -1 || em.indexOf("invalid-username") !== -1 || em.indexOf("wrong password") !== -1) {
 			// The box writes the new user to the router over telnet and
 			// never reads the reply, so a code it just minted can be
-			// rejected for a second or two. Retry once before believing it.
+			// rejected for a second or two. Retry once before believing it --
+			// but ONLY for such a code. A code the customer typed was retried
+			// too, which reloaded the page and submitted the same wrong code a
+			// second time, for a typo that retrying can never fix.
 			try {
 				var retried = getSessionValue("__loginRetry");
-				if (voucher && retried !== "1") {
+				var minted = "";
+				try { minted = String(getSessionValue("__jfMintedSubmit") || ""); } catch (eM) {}
+				if (voucher && retried !== "1" && minted != "" && minted == voucher) {
 					setSessionValue("__loginRetry", "1");
+					removeSessionValue("__jfMintedSubmit");
 					// ponytail: this called val(voucher), which is defined nowhere in
 					// the repo. The ReferenceError was swallowed and the retry ran off
 					// the setTimeout below regardless, so it never did anything.
