@@ -1387,7 +1387,12 @@ function bootRest() {
 	// interrupt that hand-off and it survives, so every later boot takes the
 	// fast path below and doLogin()s straight back in. Skipping the fast path
 	// lets the login page show the pause instead of logging them back in.
-	if (getReLoginFlag() == '1' && getPausedFlag() != "1") {
+	// The hold is the unscoped half of the pause marker: it is readable before
+	// /data/site-id.txt answers, so a pause in effect is never overridden by a
+	// reLogin flag left behind by an interrupted extend.
+	var reLoginPauseHold = false;
+	try { reLoginPauseHold = (getSessionValue("__jfPauseHold") == "1"); } catch (eRH) {}
+	if (getReLoginFlag() == '1' && getPausedFlag() != "1" && !reLoginPauseHold) {
 		removeReLoginFlag();
 		// NO prefill here: the venue scope is still unknown, so a read now
 		// lands in the "ERROR SITE ID" bucket and loadSiteId's correction
@@ -2682,9 +2687,23 @@ function resumeSession() {
 		.done(function (data) {
 			// Split on the LAST "#", member names may contain "#",
 			var str = String(data);
+			// A missing /data/<mac>.txt is not a 404 on the hotspot: it serves
+			// the login page instead, so "the record" can be a whole HTML
+			// document. That is not a spent code, and deleting the code this
+			// phone stores over it is how the portal emptied its own box.
+			if (str.length > 300 || str.indexOf("<") >= 0) {
+				d.resolve();
+				return;
+			}
 			var hash = str.lastIndexOf("#");
 			var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 			var validUntil = hash < 0 ? null : parseValidity(str.slice(hash + 1));
+			// A member login writes "<account>#none". It is not a voucher, and
+			// it must not take the customer's own code out of storage.
+			if (isMemberUser(fileVoucher)) {
+				d.resolve();
+				return;
+			}
 				// Stale session file (empty, dateless, or expired voucher):
 				if (fileVoucher == "" || validUntil == null || validUntil.getTime() < new Date().getTime()) {
 					removeActiveVoucher();
@@ -2714,29 +2733,49 @@ function resumeSession() {
 
 // Validity. Status and logout pages.
 
+// The expiry a session file carries. RouterOS writes "nov/30 01:16:07" on
+// ROS6 and "2026-11-30 01:16:07" on ROS7; neither is ISO 8601, and Safari
+// returns NaN for both. Going through Date.parse therefore read EVERY IPS
+// session file as stale on an iPhone, which hid the countdown and let
+// resumeSession wipe the stored code. Fields are parsed by hand instead.
+var ROS_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 function parseValidity(raw) {
-	// Invalid dates come back null (never Invalid Date), callers render
-	raw = String(raw == null ? "" : raw);
+	raw = String(raw == null ? "" : raw).trim();
 	if (raw.length == 0) { return null; }
-	if (raw.length > 15) { return parsedDate(Date.parse(raw)); }
-	var dt = raw.split(" ");
 	var now = new Date();
-	if (dt.length >= 2) {
-		// "MM/DD HH:MM(:SS)" carries no year. Picking the current year read
-		// every code as valid for ~a year across New Year, which let the
-		// staleness gate in resumeSession auto-login a dead code. Test the
-		// three plausible years and keep the one closest to now, the truth is
-		// always the nearest, since a code is never more than a year out.
-		var best = null, bestDist = Infinity;
-		for (var y = now.getFullYear() - 1; y <= now.getFullYear() + 1; y++) {
-			var c = parsedDate(Date.parse(dt[0] + "/" + y + " " + dt[1]));
-			if (!c) { continue; }
-			var dist = Math.abs(c.getTime() - now.getTime());
-			if (dist < bestDist) { bestDist = dist; best = c; }
-		}
-		return best;
+	var m, nowMs = now.getTime(), hh, mi, ss, mo, dd, y;
+	m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(raw);
+	if (m) {
+		hh = parseInt(m[4], 10); mi = parseInt(m[5], 10); ss = parseInt(m[6] || 0, 10);
+		if (hh > 23 || mi > 59 || ss > 59) { return null; }
+		return parsedDate(new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), hh, mi, ss).getTime());
 	}
-	return parsedDate(Date.parse((now.getMonth() + 1) + "/" + now.getDate() + "/" + now.getFullYear() + " " + raw));
+	m = /^([A-Za-z]{3})\/(\d{1,2})(?:\/(\d{4}))?[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(raw);
+	if (m) {
+		mo = ROS_MONTHS[m[1].toLowerCase()];
+		if (mo == null) { return null; }
+		dd = parseInt(m[2], 10); hh = parseInt(m[4], 10); mi = parseInt(m[5], 10); ss = parseInt(m[6] || 0, 10);
+		if (dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 59) { return null; }
+		if (m[3]) { return parsedDate(new Date(parseInt(m[3], 10), mo, dd, hh, mi, ss).getTime()); }
+		// No year. Picking the current one read every code as valid for ~a
+		// year across New Year, which let the staleness gate auto-login a dead
+		// code, so test the three plausible years and keep the nearest.
+		var best = null, bestDist = Infinity;
+		for (y = now.getFullYear() - 1; y <= now.getFullYear() + 1; y++) {
+			var at = new Date(y, mo, dd, hh, mi, ss).getTime();
+			var dist = Math.abs(at - nowMs);
+			if (dist < bestDist) { bestDist = dist; best = at; }
+		}
+		return parsedDate(best);
+	}
+	// A bare time is "today, at that time".
+	m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+	if (m) {
+		hh = parseInt(m[1], 10); mi = parseInt(m[2], 10); ss = parseInt(m[3] || 0, 10);
+		if (hh > 23 || mi > 59 || ss > 59) { return null; }
+		return parsedDate(new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mi, ss).getTime());
+	}
+	return parsedDate(Date.parse(raw));
 }
 function parsedDate(ms) {
 	var d = new Date(ms);
@@ -2789,6 +2828,10 @@ function validateStatusVoucher() {
 	.done(function (data) {
 		try {
 			var str = String(data);
+			// Missing file = the hotspot serves its login page (see
+			// resumeSession): that is not a record, so there is nothing to
+			// clean up and nothing to wipe.
+			if (str.length > 300 || str.indexOf("<") >= 0) { d.resolve(); return; }
 			var hash = str.lastIndexOf("#");
 			var fv = (hash < 0 ? str : str.slice(0, hash)).trim();
 			if (fv && fv !== voucher) {
