@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- JuanFiV2 single-file portal: probes the client status on load and renders
-     the matching view (login / status / paused) document.write-style.
-     Rates inline in the body. Preview: /portal/ (?state=login|status|paused
+     the matching view (login / status) document.write-style.
+     Rates inline in the body. Preview: /portal/ (?state=login|status
      plus ?dbg=1, state override is dev-only since it bypasses real status).
      Router files (login/status/logout.html) are thin shells over this app. -->
 <html lang="en">
@@ -171,26 +171,6 @@
 		<div id="coinSlot-status"></div>
 	</div>
 
-	<div id="view-paused" style="display: none">
-		<div class="hero">
-			<h2 class="sub">Paused</h2>
-			<div class="big timeboxes" id="pauseRemainTime" aria-live="off" aria-atomic="true"></div>
-		<div class="vouchline metatable"><div class="metacol metaleft">
-			<div class="metarow"><span class="metalabel"><svg class="mico" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg><span class="sr-only">Expiry</span></span><span class="metaval" id="expirationTimePaused"></span></div>
-			<div class="metarow"><span class="metalabel"><svg class="mico" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg><span class="sr-only">Voucher</span></span><span class="metaval" id="pausedVoucher"></span></div>
-		</div><div class="metacol metaright">
-			<div class="metarow"><span class="metalabel"><svg class="mico" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg><span class="sr-only">Up</span></span><span class="metaval" id="upUsedPaused"></span></div>
-			<div class="metarow"><span class="metalabel"><svg class="mico" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg><span class="sr-only">Down</span></span><span class="metaval" id="downUsedPaused"></span></div>
-		</div></div>
-		</div>
-
-		<div class="btnrow">
-			<button type="button" id="resumeBtn" onClick="resume(); return false" class="btn btn-info" style="display: block; width: 100%;">RESUME SESSION</button>
-		</div>
-
-		<div class="pausenote">Time is <b>paused</b>. Feel free to turn off your Wi-Fi and close this browser &mdash; your remaining time is kept. Tap <b>RESUME SESSION</b> here, or <b>CONNECT</b> if this page reloads.</div>
-	</div>
-
 	<div id="view-bank" style="display: none" role="dialog" aria-modal="true" aria-labelledby="bankTitle">
 		<div class="histhead">
 			<h2 class="sub" id="bankTitle">Voucher bank</h2>
@@ -273,7 +253,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=75fa6952"></script>
+		<script src="assets/js/core.js?v=e2375803"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -320,7 +300,10 @@
 					} catch (e) {}
 					return false;
 				}
-				try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
+				// A voucher login: forget the member name an earlier member login parked,
+			// or this session's code would be kept out of the voucher box.
+			try { sessionStorage.removeItem("__jfMemberLogin"); } catch (e) { }
+			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
 		mergeTempValidity(vc);
@@ -357,6 +340,10 @@
 			function doLoginMember() {
 			try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
 			document.sendin.username.value = document.login.username.value;
+			// A member session is not a voucher. Park the account name so the
+			// status page does not adopt it as this phone's voucher code (that is
+			// what put a member username into the voucher box after logout).
+			try { sessionStorage.setItem("__jfMemberLogin", String(document.login.username.value || "").trim()); } catch (e) { }
 			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
 				if (window.chapId && typeof hexMD5 === "undefined") {
 					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });

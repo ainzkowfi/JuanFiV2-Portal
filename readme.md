@@ -98,9 +98,17 @@ cookie for the same code. Moving to another AP with the same code drops the old
 device instead of answering "voucher in use", and the old device cannot
 auto-login itself back from its cookie.
 
-Pause is per tab. The paused view is shown by the tab that tapped PAUSE; a
-reload lands on the login page with the code prefilled and a toast asking for
-CONNECT again. The pause marker stays set until a login reaches the status page.
+PAUSE has no screen of its own. It ends the router session and opens the login
+page with the code back in the voucher box and a toast asking for CONNECT
+again; the same happens on a refresh while paused. The pause marker stays set
+until a login reaches the status page, so the login page never auto-connects a
+session the customer deliberately stopped.
+
+Member logins are kept apart from vouchers. The member form records the account
+name it submitted, so the status page does not adopt it as the phone's voucher:
+the voucher box, the voucher history and the stored active voucher only ever
+hold codes the vendo generated, and a member who logs out does not come back to
+their username sitting in the voucher field.
 
 ## Testing without a router
 

@@ -1010,17 +1010,30 @@ function vKey(vc, suffix) { return (vc ? scopedKey(vc + suffix) : null); }
 function getVouchValue(vc, suffix) { var k = vKey(vc, suffix); return k ? getStorageValue(k) : null; }
 function setVouchValue(vc, suffix, val) { var k = vKey(vc, suffix); if (k) { setStorageValue(k, val); } }
 function removeVouchValue(vc, suffix) { var k = vKey(vc, suffix); if (k) { removeStorageValue(k); } }
-// "A pause is pending, waiting for RESUME (same tab) or CONNECT (after a
-// refresh)". It no longer selects the paused view on boot: that view belongs
-// to the tab that tapped PAUSE, so a reload gets the login page and a toast.
+// "A pause is pending, waiting for the CONNECT tap on the login page". It
+// never selects a view of its own: PAUSE ends the session and the login page it
+// lands on shows the code back in the box plus the CONNECT toast.
 function getPausedFlag() { return getStorageValue(scopedKey('isPaused')); }
 function setPausedFlag() { return setStorageValue(scopedKey('isPaused'), "1"); }
 function removePausedFlag() { return removeStorageValue(scopedKey('isPaused')); }
 // Deliberately UNSCOPED (like autoLoginTried): set before logout and read
 // after reload, potentially under a different site scope. Scoped reads used
-function getReLoginFlag() { return getStorageValue('reLogin'); }
-function setReLoginFlag() { return setStorageValue('reLogin', "1"); }
-function removeReLoginFlag() { return removeStorageValue('reLogin'); }
+	function getReLoginFlag() { return getStorageValue('reLogin'); }
+	function setReLoginFlag() { return setStorageValue('reLogin', "1"); }
+	function removeReLoginFlag() { return removeStorageValue('reLogin'); }
+
+// A member login is not a voucher. portal.html parks the account name it sent
+// before submitting, so a page that later sees the same name coming back from
+// the router can tell the two apart: the voucher box, the voucher history and
+// the stored active voucher are only ever for codes the vendo generated.
+function memberLoginName() {
+	try { return String(sessionStorage.getItem("__jfMemberLogin") || "").trim(); } catch (e) { return ""; }
+}
+function isMemberUser(name) {
+	var m = memberLoginName();
+	if (!m || !name) { return false; }
+	return String(name).trim().toLowerCase() === m.toLowerCase();
+}
 
 // Write a value the portal chose into the voucher box. If the customer is
 // already in the field, the value is selected so their next keystroke
@@ -1198,10 +1211,6 @@ function loadSiteId() {
 			// "ERROR SITE ID" bucket before this fetch resolved.
 			__histBlocked = false;
 			adoptScopedVoucher(true);
-			// The paused view may already be on screen, painted under the
-			// pre-scope bucket. Repaint it now that the real venue scope is
-			// live, or the remaining time stays a dash until the next reload.
-			try { if (typeof STATE !== 'undefined' && STATE === "paused") { paintPausedView(); } } catch (e) {}
 			try {
 				// Venue-scoped with the bare key as the pre-scope fallback,
 				// then the bare key is dropped so there is one source.
@@ -1278,7 +1287,6 @@ function hideBoot() {
 		try {
 			__fitCache = {};
 			fitCountdown("#remainTime");
-			fitCountdown("#pauseRemainTime");
 		} catch (e) { }
 	}, 450);
 }
@@ -1366,7 +1374,7 @@ function bootRest() {
 	// is written by the coin-extend path right before document.logout.submit();
 	// interrupt that hand-off and it survives, so every later boot takes the
 	// fast path below and doLogin()s straight back in. Skipping the fast path
-	// lets detectState() resolve "paused" and the paused view take over.
+	// lets the login page show the pause instead of logging them back in.
 	if (getReLoginFlag() == '1' && getPausedFlag() != "1") {
 		removeReLoginFlag();
 		// NO prefill here: the venue scope is still unknown, so a read now
@@ -1423,20 +1431,10 @@ function bootRest() {
 	timedStep("Detecting session", detectState(), true).done(function (state) {
 		bootStateKnown = true;
 		render(state);
-		// Paused view on screen. Normally only the ?state=paused preview gets
-		// here: detectState() resolves "login" when a refresh finds a pause
-		// marker, so a reload lands on the login page and the CONNECT toast.
-		// Waiting on every job here meant a dead ESP held the customer behind
-		// the loader for 5s for a page they were only trying to look at.
-		// Router calls (expiry, net) still run; only loadRates is deferred
-		// until after the reveal because that is the one that waits on the ESP.
-		if (state == "paused") {
-			setTimeout(hideBoot, 120);
-			timedStep("Loading session", showValidity(), true).always(function () {
-				try { loadRates(); } catch (e) {}
-			});
-			return;
-		}
+		// The paused screen is gone: a logged-out client lands on the login page
+		// and a logged-in one on the status page. PAUSE and a refresh both come
+		// through the same login path, where resumeSession() shows the CONNECT
+		// toast.
 		var jobs = [timedStep("Loading Wi-Fi rates", loadRates(), true)];
 		if (state == "login") {
 			jobs.push(timedStep("Checking session", resumeSession(), true));
@@ -1493,7 +1491,7 @@ function detectState() {
 		var force = new URLSearchParams(location.search).get("state");
 		var stateOverrideOk = false;
 		try { stateOverrideOk = (getSessionValue("__allowStateOverride") == "1") || /[?&]dbg=1/.test(location.search || ""); } catch (e) {}
-		if (stateOverrideOk && (force == "login" || force == "status" || force == "paused")) {
+		if (stateOverrideOk && (force == "login" || force == "status")) {
 			d.resolve(force);
 			return d.promise();
 		}
@@ -1504,22 +1502,28 @@ function detectState() {
 	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT }).done(function (data) {
 		var html = String(data);
 		if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) {
-			// Router says logged out. A pause marker never brings the paused
-			// view back: that view belongs to the tab that tapped PAUSE, and the
-			// page that reloads here is the login page. resumeSession() then
-			// puts the code back in the box and toasts "tap CONNECT". The marker
-			// stays set so that path knows why the box is filled and does not
-			// auto-login a session the customer deliberately stopped; a
-			// successful login lands on status, which clears it.
+			// Router says logged out. A pause marker never logs anyone back in:
+			// resumeSession() puts the code back in the box and toasts "tap
+			// CONNECT". The marker stays set so that path knows why the box is
+			// filled and does not auto-login a session the customer deliberately
+			// stopped; a successful login lands on status, which clears it.
 			d.resolve("login");
 		} else {
 			// Logged in, so a pause cannot be in effect (pausing ends the
-			// router session). Clear the flag here or the next timeout lands
-			// on the paused view instead of auto-logging back in.
+			// router session). Clear the flag here or the next login page keeps
+			// the CONNECT toast and skips its auto-login.
 			try { if (getPausedFlag() == "1") { removePausedFlag(); } } catch (e) {}
 			try {
 				var facts = parseStatusFacts(html);
-				if (facts.voucher) {
+				if (facts.voucher && isMemberUser(facts.voucher)) {
+					// A member session is not a voucher. The router reports the account
+					// name where a code would be, and storing it as the active voucher
+					// is what put a member username in the voucher box after logout.
+					window.__memberName = String(facts.voucher);
+					window.currentVoucher = "";
+					voucher = "";
+				} else if (facts.voucher) {
+					window.__memberName = "";
 					window.currentVoucher = facts.voucher;
 					voucher = facts.voucher;
 					setActiveVoucher( facts.voucher);
@@ -1539,17 +1543,8 @@ function detectState() {
 	return d.promise();
 }
 
-// Paused-time restore: seconds from storage → locally-built boxes. Never
-// .html() stored markup; garbage/negative renders a dash, not attacker HTML.
-function renderStoredRemain(sel, vc) {
-	var secs = parseInt(getVouchValue(vc, "remain"), 10);
-	$(sel).html(isNaN(secs) || secs < 0 ? "-" : boxesDhms(secs));
-	fitCountdown(sel);
-}
-
-// The hero haze doubles as a state tell: gold on the live status view,
-// red on the two "not being served right now" views (login + paused).
-// The fade-in itself is armed once by hideBoot().
+// The hero haze doubles as a state tell: gold on the live status view, red on
+// the login view. The fade-in itself is armed once by hideBoot().
 function paintStateHaze(state) {
 	var b = document.body;
 	if (!b) { return; }
@@ -1570,13 +1565,15 @@ function render(state) {
 	// even though the session is running on a stored voucher, and recording the
 	// MAC would push a code the customer never used into their history.
 	try {
-		if (state != "login") {
+		// A member session is not a voucher: recording the account name here is
+		// what put it into the voucher history and, later, the voucher box.
+		if (state != "login" && !window.__memberName) {
 			var hv = getActiveVoucher() || voucher;
 			if (hv) { pushVoucherHistory(hv); }
 		}
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
-	// Login succeeded (status/paused views): arm the next auto-login.
+	// Login succeeded (status view): arm the next auto-login.
 	// __loginRetry and __resumePending are both resume bookkeeping. A SUCCESSFUL
 	// resume lands on the status branch and never reaches resumeSession() line
 	// 2268, so without this they survived the whole tab - and a stale
@@ -1587,53 +1584,18 @@ function render(state) {
 		return;
 	}
 	if (state == "status") {
-		$("#statusVoucher").text(voucher);
-		try { $("#statusVoucher").attr("title", voucher ? "Tap to copy " + voucher : ""); } catch (e) {}
+		// A member session shows the account name; there is no code to copy.
+		var shownCode = window.__memberName || voucher;
+		$("#statusVoucher").text(shownCode);
+		try { $("#statusVoucher").attr("title", (!window.__memberName && voucher) ? "Tap to copy " + voucher : ""); } catch (e) {}
 		try { if (typeof trialNoExtend !== "undefined" && trialNoExtend && voucher && voucher.indexOf("T-") === 0) { $("#statusVoucher").text("FREE TRIAL"); $("#extendBtn").hide(); } } catch (e) {}
 		try {
 			if (typeof window.bytesIn !== "undefined" && window.bytesIn) { $("#upUsed").text(window.bytesIn); } else { $("#upUsed").text("-"); }
 			if (typeof window.bytesOut !== "undefined" && window.bytesOut) { $("#downUsed").text(window.bytesOut); } else { $("#downUsed").text("-"); }
 		} catch (e) {}
-		// Cache last known usage so the paused view can show it (router
-		// drops the byte counters once the session is paused/logged out).
-		try {
-			if (typeof window.bytesIn !== "undefined" && window.bytesIn) { setStorageValue(scopedKey("lastUp"), window.bytesIn); }
-			if (typeof window.bytesOut !== "undefined" && window.bytesOut) { setStorageValue(scopedKey("lastDown"), window.bytesOut); }
-		} catch (e) {}
 		startCountdown();
 		previewUrgencyHook();
 	}
-	if (state == "paused") { paintPausedView(); }
-}
-
-// Paused-view paint, split out of render() because it has to run twice on a
-// refresh. boot() fires detectState() and loadSiteId() at the same moment, and
-// whichever HTTP response lands first wins. When detectState won, render()
-// painted the countdown under the "ERROR SITE ID" venue scope -- the site id
-// had not arrived yet, so activeVoucher and its <code>remain</code> key were
-// both missing and the boxes came up as a bare dash. loadSiteId() corrects the
-// scope afterwards but used to stop at adoptScopedVoucher(), so nothing ever
-// repainted. Hence this function is also called from there.
-function paintPausedView() {
-	// `voucher` is NOT trustworthy here, which is what made a refresh-while-
-	// paused show a bare dash. On a fresh load it holds the router's
-	// MAC-as-voucher placeholder, so it is non-empty, so adoptScopedVoucher()
-	// refuses to overwrite it (that guard exists to protect a live voucher),
-	// so the stored seconds were looked up under the MAC instead of the code
-	// pause() actually keyed them with. Read the active voucher straight back
-	// out of storage; fall back to `voucher` only when storage has none, which
-	// is the member-login case (no voucher code at all).
-	var vc = "";
-	try { vc = getActiveVoucher() || ""; } catch (e) {}
-	if (!vc) { try { vc = voucher || ""; } catch (e) {} }
-	$("#pausedVoucher").text(vc);
-	renderStoredRemain("#pauseRemainTime", vc);
-	try {
-		var lastUp = getStorageValue(scopedKey("lastUp"));
-		var lastDown = getStorageValue(scopedKey("lastDown"));
-		if (lastUp) { $("#upUsedPaused").text(lastUp); } else { $("#upUsedPaused").text("-"); }
-		if (lastDown) { $("#downUsedPaused").text(lastDown); } else { $("#downUsedPaused").text("-"); }
-	} catch (e) {}
 }
 
 function tbox(n, one, many) {
@@ -1694,7 +1656,6 @@ function fitCountdown(sel) {
 		$(window).on("resize orientationchange", function () {
 			__fitCache = {};
 			fitCountdown("#remainTime");
-			fitCountdown("#pauseRemainTime");
 			fitBrand();
 		});
 	}
@@ -1836,7 +1797,6 @@ function startCountdown() {
 // corrects the local countdown without a page reload. Reloads only when the
 // router reports logged out: the login view cannot be painted from here.
 window.__softSessionRefresh = function () {
-	if (typeof STATE !== 'undefined' && STATE === "paused") { return; }
 	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT, cache: false, dataType: "text" })
 		.done(function (data) {
 			var html = String(data == null ? "" : data);
@@ -2016,8 +1976,9 @@ function applyFlags() {
 	function copyVoucherFromStatus() {
 		var code = "";
 		try { code = String($("#statusVoucher").text() || "").trim(); } catch (e) {}
-		// FREE TRIAL is a label, not a code.
-		if (!code || code === "FREE TRIAL") { return; }
+		// FREE TRIAL is a label, not a code, and a member session shows an
+		// account name where the code would be -- neither is copyable.
+		if (!code || code === "FREE TRIAL" || window.__memberName) { return; }
 		var ok = function (good) {
 			try {
 				$.toast({
@@ -2421,10 +2382,9 @@ function setPortalState(s) {
 	restoreCoinChrome();
 	$("#view-login").attr("style", s == "login" ? "display: block" : "display: none");
 	$("#view-status").attr("style", s == "status" ? "display: block" : "display: none");
-	$("#view-paused").attr("style", s == "paused" ? "display: block" : "display: none");
 	$("#ratesSection").attr("style", "display: block");
 	$("#saveVoucherButton").attr('data-save-type', s == "status" ? "extend" : "purchase");
-	if (bootDone && (s == "status" || s == "paused") && window.__validityFor != voucher) {
+	if (bootDone && s == "status" && window.__validityFor != voucher) {
 		window.__validityFor = voucher;
 		showValidity();
 	}
@@ -2508,56 +2468,6 @@ function rateDisplay(raw, priceHint) {
 
 // Session resume. Login page.
 
-// Drop a pause whose code is gone, after RESUME found that out. Called from
-// resume() only: nothing else ends a pause on the customer's behalf any more.
-function clearStalePause(msg) {
-	try {
-		// Same precedence as pauseCanResume/resume: clear the keys of the
-		// code this page is actually holding.
-		var vc = voucher || getActiveVoucher();
-		if (vc) { removeVouchValue(vc, "remain"); removeVouchValue(vc, "tempValidity"); removeVouchValue(vc, "validity"); }
-		removeActiveVoucher();
-		removePausedFlag();
-		insertingCoin = false;
-		voucher = "";
-		// The box keeps the code. An empty field makes the customer retype a
-		// code they are still holding, and they cannot see which one ended.
-		if (msg && !getSessionValue("__stalePauseWarned")) {
-			try { setSessionValue("__stalePauseWarned", "1"); } catch (e) {}
-			$.toast({ title: 'Session ended', content: msg, type: 'warning', delay: 6000 });
-		}
-	} catch (e) {}
-}
-// May RESUME go ahead? The only thing this page knows for certain is how much
-// time pause() banked. Everything else -- whether the router still honours the
-// code -- is settled by the login attempt itself, because the router is the
-// authority and resumeSession() already turns its refusal into "Expired" or
-// "Invalid voucher" on the login view.
-//
-// An earlier pass guessed from data/<mac>.txt and guessed wrong: a code made
-// by hand in MikroTik has no session file of its own, so RESUME concluded the
-// code was gone and sent a perfectly good voucher to the login page. Only
-// banked time can block now.
-//
-// Read-only on purpose: this used to run on every boot and every 30s and clear
-// the pause behind the customer's back, so a refresh threw them off the paused
-// view before they had tapped anything. It is asked once, when RESUME is
-// tapped.
-function pauseCanResume() {
-	var d = $.Deferred();
-	if (getPausedFlag() != "1") { d.resolve(true); return d.promise(); }
-	// Paused at 00:00:00: pause() banked zero seconds, so there is nothing to
-	// resume into and submitting would only show the router's error page.
-	// -1 is pause()'s "remaining unknown" marker and must not block.
-	var banked = parseInt(getVouchValue(voucher || getActiveVoucher(), "remain"), 10);
-	if (banked === 0) {
-		d.resolve(false);
-		return d.promise();
-	}
-	d.resolve(true);
-	return d.promise();
-}
-
 function resumeSession() {
 	var d = $.Deferred();
 	if (typeof STATE !== 'undefined' && STATE != "login") { d.resolve(); return d.promise(); }
@@ -2579,9 +2489,9 @@ function resumeSession() {
 	// $(error) empty but fills $(error-orig) would otherwise skip this whole
 	// block and fail silently with no toast at all.
 	if (eh != "") {
-		// A failed RESUME arrives here with the flag still set. Keep it, or a
+		// A failed CONNECT arrives here with the flag still set. Keep it, or a
 		// customer who is merely online on another device comes back to an
-		// auto-login on the next refresh instead of their paused view.
+		// auto-login on the next refresh instead of the CONNECT toast.
 		var resumePending = false;
 		try { resumePending = (getSessionValue("__resumePending") == "1"); } catch (e) {}
 		if (!resumePending) { removePausedFlag(); }
@@ -2714,10 +2624,10 @@ function resumeSession() {
 			return d.promise();
 		}
 	} catch (e) {}
-	// A paused session seen from a fresh page: a refresh, a new tab, or coming
-	// back later. The paused view itself is not restored -- the reload lands on
-	// the login page -- so put the code back in the box and say how to carry
-	// on. The marker stays set on purpose: it keeps this branch (no auto-login)
+	// A paused session seen from the login page: PAUSE sends the customer here,
+	// and so does a refresh, a new tab, or coming back later. Put the code back
+	// in the box and say how to carry on. The marker stays set on purpose: it
+	// keeps this branch (no auto-login)
 	// on every reload until a login lands on the status view, which clears it.
 	if (getPausedFlag() == "1") {
 		var pv = "";
@@ -2749,7 +2659,9 @@ function resumeSession() {
 			// erased the new code and the queued auto-connect submitted the old
 			// one instead. A live coin insert counts as the customer's code:
 			// the box holds the code they just bought.
-			if (!window.__voucherTouched && !(typeof insertingCoin !== 'undefined' && insertingCoin)) {
+			// A member's own session file is not a voucher, so it must never come
+			// back into the voucher box (or trigger an auto-login with it).
+			if (!window.__voucherTouched && !(typeof insertingCoin !== 'undefined' && insertingCoin) && !isMemberUser(fileVoucher)) {
 				voucher = fileVoucher;
 				prefillVoucherBox(voucher);
 			}
@@ -2800,7 +2712,7 @@ function renderExpiration(html) {
 	// answers. Fade the dash into text instead of replacing it in one frame.
 	// Only a blank/dash line animates: a soft refresh that merely re-states the
 	// same time must not re-fade it every refresh-timeout. Display only.
-	$("#expirationTime, #expirationTimePaused").each(function () {
+	$("#expirationTime").each(function () {
 		var was = this.innerHTML;
 		if (was === html) { return; }
 		this.innerHTML = html;
@@ -3465,26 +3377,22 @@ function newLogin() {
 	location.reload();
 }
 
-// Pause / resume.
+// Pause. There is no paused screen any more: PAUSE ends the router session and
+// lands on the login page, where resumeSession() puts the code back in the box
+// and toasts "tap CONNECT again".
 
 function pause() {
-	// Shows the paused view for THIS tab only. The marker set below survives a
-	// refresh, but only to keep the login page from auto-connecting: a reload
-	// lands on the login view with a "tap CONNECT" toast.
-	// The code in hand wins over the stored one. They only disagree when a
-	// login with a new code could not be read back from the status page;
-	// then banking against storage logged the customer back into the OLD
-	// voucher on RESUME.
-	var vc = voucher || getActiveVoucher();
+	// A member session has no code to prefill and the login page's CONNECT
+	// button only takes codes, so it is not marked paused: the marker would
+	// offer to resume whatever old voucher this phone still stores.
+	var isMember = !!window.__memberName;
 	// PAUSE tears the coin flow down below (poll stopped, XHRs aborted, coins
 	// zeroed), so the unload guard must come off with it -- otherwise every
 	// later navigation asks to leave and PAUSE looks broken.
 	window.__coinInsertLive = false;
 	paintCoinLiveNote();
 	try { if (window.__logoutTimer) { clearTimeout(window.__logoutTimer); window.__logoutTimer = null; } } catch (e) {}
-	setPausedFlag();
-	// Store seconds, not markup: the old code saved $("#remainTime").html()
-	setVouchValue(vc, "remain", String(window.__remainSecs == null ? -1 : window.__remainSecs));
+	if (!isMember) { setPausedFlag(); }
 	// A coin session must not outlive the pause. Left running, the poll keeps
 	// ticking against a hidden panel and the wait-expiry branch auto-finalizes
 	// into a login the customer never asked for, silent re-charge.
@@ -3493,16 +3401,12 @@ function pause() {
 	try { if (currentTopUpXhr) { currentTopUpXhr.abort(); currentTopUpXhr = null; } } catch (e) {}
 	try { if (currentUseVoucherXhr) { currentUseVoucherXhr.abort(); currentUseVoucherXhr = null; } } catch (e) {}
 	// ponytail: abort() stops the in-flight request but not the topUp retry
-	// ladder's setTimeout, and nothing bumped the generation here, so a retry
-	// could still pass the gen check and reopen the coin panel behind the
-	// paused veil, stranding RESUME. Same guard cancelCoinForfeit uses.
+	// ladder's setTimeout, and nothing bumped the generation there, so a retry
+	// could still pass the gen check and reopen the coin panel on the way out.
 	topUpGen++;
-	// The countdown belongs to the live session. Paused, the router session is
-	// gone and the banked time must not tick itself away: the interval kept
-	// running under the paused view, so the paid time ran out while the
-	// customer was paused, the portal toasted "time limit exceeded" and
-	// logged them out of a session they had deliberately put on hold.
-	// window.__remainSecs is left alone - it is the value pause() just banked.
+	// The countdown belongs to the session that is about to end: stop it here so
+	// the last seconds are not toasted as "time limit exceeded", which would
+	// arm a logout timer behind the navigation.
 	try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
 	try { sfxStopLoop(); } catch (e) {}
 	try { window.__useVoucherBusy = false; } catch (e) {}
@@ -3517,65 +3421,28 @@ function pause() {
 	// not cancel the *next* customer's slot.
 	try { releaseCoinSlot(function () {}); } catch (e) {}
 	try { window.__cancelVoucher = ""; } catch (e) {}
-	render("paused");
-	// End the router session in the background without navigating, so no
-	// reload can win the race and bounce the client back to status. A
+	// The navigation below is the portal's own, so the coin guard's beforeunload
+	// prompt must not fire for it.
+	window.__internalNav = true;
+	// End the router session, then open the login page. $(link-logout) serves
+	// the "you are logged out" page and reloading /status while the session is
+	// up would just come back here, so the login page is opened directly once
+	// the logout has been answered (or after a timeout, so a dead router cannot
+	// strand the customer on a silent status page).
+	var pausedOut = false;
+	var goLogin = function () {
+		if (pausedOut) { return; }
+		pausedOut = true;
+		try { window.location.replace("login"); } catch (e) { location.reload(); }
+	};
+	setTimeout(goLogin, 5000);
 	try {
 		var pauseCtl = null;
-		try { pauseCtl = new AbortController(); setTimeout(function () { try { pauseCtl.abort(); } catch (e) {} }, 5000); } catch (e) { pauseCtl = null; }
+		try { pauseCtl = new AbortController(); setTimeout(function () { try { pauseCtl.abort(); } catch (e) {} }, 4000); } catch (e) { pauseCtl = null; }
 		fetch(document.logout.action, { method: "GET", cache: "no-store", signal: pauseCtl ? pauseCtl.signal : undefined })
-			.then(function (r) { if (!r || !r.ok) { throw new Error("logout-http"); } })
-			.catch(function () {
-				// The router session is still live, so the pause never took.
-				// Forget the flag here or the next refresh would strand the
-				// customer on a paused view for a session that is still up.
-				try {
-					removePausedFlag();
-					insertingCoin = false;
-					render("status");
-					$.toast({ title: 'Error', content: 'Pause failed. Still connected, please try again', type: 'error', delay: 4000 });
-				} catch (e) { try { document.logout.submit(); } catch (e2) {} }
-			});
-	} catch (e) { document.logout.submit(); }
-}
-
-function resume() {
-	// Same precedence as pause(): the code this page knows about beats a
-	// stale stored one.
-	var vc = voucher || getActiveVoucher();
-	// Last resort before calling it lost: the box may be the only place the
-	// code survived a repaint of the paused view.
-	if (!vc) { try { vc = String($("#voucherInput").val() || ""); } catch (e) { } }
-	insertingCoin = false;
-	// Keep the flag until the router rules on the code: dropping it first
-	// made a failed RESUME land on the login view with the pause forgotten,
-	// and the next refresh would auto-login anyway.
-	if (!vc) { removePausedFlag(); location.reload(); return; }
-	// One last look before submitting: banked time is the only thing this page
-	// can judge, and a pause with nothing left in it is not worth a round trip
-	// to the router. A code the router no longer honours gets refused there,
-	// and resumeSession() shows the customer the login view with the reason.
-	var rbtn = null;
-	try { rbtn = $("#resumeBtn"); rbtn.prop("disabled", true); } catch (e) {}
-	pauseCanResume().always(function () {
-		try { if (rbtn) { rbtn.prop("disabled", false); } } catch (e) {}
-	}).done(function (ok) {
-		if (!ok) {
-			// Order matters: clear the flag and storage first, then show the
-			// login view, or the paused view is repainted for a dead code.
-			clearStalePause("This code has finished. Insert a coin or log in again.");
-			try { render("login"); } catch (e) {}
-			return;
-		}
-		// Keep the flag until the router rules on the code: dropping it first
-		// made a failed RESUME land on the login view with the pause forgotten,
-		// and the next refresh would auto-login anyway.
-		voucher = vc;
-		setActiveVoucher( vc);
-		$('#voucherInput').val(vc);
-		try { setSessionValue("__resumePending", "1"); } catch (e) {}
-		doLogin();
-	});
+			.then(function () { goLogin(); })
+			.catch(function () { goLogin(); });
+	} catch (e) { goLogin(); }
 }
 
 function notifyCoinSlotError(errorCode) {
