@@ -311,8 +311,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     transition: width 1s linear;
 }
 /* Segmented countdown boxes: number on top, unit label inside. */
-#remainTime.timeboxes,
-#pauseRemainTime.timeboxes {
+#remainTime.timeboxes {
     display: flex;
     justify-content: center;
     align-items: center;
@@ -396,8 +395,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     }
 }
 @media (max-width: 360px) {
-    #remainTime.timeboxes,
-    #pauseRemainTime.timeboxes {
+    #remainTime.timeboxes {
         gap: 3px;
     }
     .tbox {
@@ -441,7 +439,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
-#remainTime, #pauseRemainTime, .odometer {
+#remainTime, .odometer {
     white-space: nowrap;
 }
 /* Session countdown urgency (set by paintCountdownUrgency). */
@@ -561,6 +559,21 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     font-size: .88rem;
     line-height: 1.35;
     text-align: center;
+}
+/* Coins already counted that a reload would forfeit. Amber, like the other
+   warning copy, and it only appears once the count is above zero. */
+.coinlive {
+    margin: 8px 0 0;
+    color: #f0c674;
+    font-size: .84rem;
+    line-height: 1.35;
+    text-align: center;
+}
+#ratesBody .rates-retry {
+    display: block;
+    margin: 10px auto 0 auto;
+    min-height: 36px;
+    font-size: 13px;
 }
 /* M1: coin-panel action targets, fat-finger safe. */
 .coinbtns {
@@ -733,7 +746,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 
 /* 4) Hairline rule: drawn by .hero::below so it tints with the halo
    (gold live, red on login + paused) instead of being fixed gold. */
-#view-login .hero, #view-status .hero, #view-paused .hero {
+#view-login .hero, #view-status .hero {
     padding-top: 14px;
     border-radius: 0 0 12px 12px;
 }
@@ -824,8 +837,7 @@ body.coin-focus #ratesSection {
    animation leaves a transformed ancestor that traps the panel under the
    fixed veil (#coinDim is z-1500). Lift the view itself so coin taps land. */
 body.coin-focus #view-login,
-body.coin-focus #view-status,
-body.coin-focus #view-paused {
+body.coin-focus #view-status {
     position: relative;
     z-index: 1601;
 }
@@ -979,8 +991,8 @@ hr.foot-hr {
 #convertBank:empty { display: none; }
 #convertBank { text-align: center; color: #8a94a0; font-size: 13px; margin-top: 8px; }
 #totalCoin, #totalTime,
-#remainTime, #pauseRemainTime,
-#expirationTime, #expirationTimePaused,
+#remainTime,
+#expirationTime,
 #codeGenerated,
 #ratesBody .table td {
     font-variant-numeric: tabular-nums;
@@ -1078,8 +1090,7 @@ body.haze-in .footer { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) 280m
    nothing between them, or sit on top of the panel's own line. The panel
    always wins: it is the live card, so the outer rule stands down. */
 body.coin-focus #view-login > .hero::before,
-body.coin-focus #view-status > .hero::before,
-body.coin-focus #view-paused > .hero::before { content: none; }
+body.coin-focus #view-status > .hero::before { content: none; }
 /* With the page line stood down, the panel's own line becomes THE line, so
    it takes the gold buy-signal instead of the view's red. The fade rides the
    same 2.2s hazeIn so the line and the wash arrive together. */

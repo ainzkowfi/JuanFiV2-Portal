@@ -7,8 +7,6 @@
 #   - time zone Asia/Manila
 #   - hotspot profile login-by + trial
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
-#   - shared-users >= 2 on every hotspot user profile, so a new login can
-#     take a voucher over (OnLogin.txt then drops the older session)
 #   - trial users the hotspot's own trial left behind
 #   - FastTrack bypass rule for the hotspot subnets
 #   - the site-id file the portal reads from data/site-id.txt
@@ -65,19 +63,13 @@
 # --- default user profile: idle + keepalive + status autorefresh ---
 :do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
 
-# --- user profiles: allow a take-over, OnLogin drops the older session ---
-# New login wins. RouterOS refuses the second login before OnLogin runs when
-# shared-users is 1 (the stock value), and the portal can only report that as
-# "voucher in use". Raise it to 2 so the new device gets in; OnLogin.txt then
-# removes the older active session and its cookie for the same code. A profile
-# already set above 2 keeps its higher limit.
-:foreach jfUP in=[/ip hotspot user profile find] do={
-  :do {
-    :if ([:tonum [/ip hotspot user profile get $jfUP shared-users]] < 2) do={
-      /ip hotspot user profile set $jfUP shared-users=2
-    }
-  } on-error={ :log warning "setup: shared-users not raised on a user profile" }
-};
+# --- user profiles: shared-users is deliberately left alone ---
+# This used to raise every profile to shared-users=2 so a second device could
+# log in on the same code and OnLogin dropped the older session. That take-over
+# block is gone: at 2, two phones share one code's remaining time and neither
+# the customer nor the portal can tell which device is spending it. At the
+# stock value of 1 the second login is refused and the portal says the code is
+# in use -- which is the truth. Nothing here changes the value.
 
 # --- trial users left behind by the hotspot's own trial ---
 # login-by still contains trial, and RouterOS adds a "T-<mac>" user for every

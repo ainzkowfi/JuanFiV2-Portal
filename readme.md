@@ -21,7 +21,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, shared-users, trial-user cleanup, FastTrack and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `tools/deploy.js` | Stamps `?v=` cache tokens and uploads `hotspot/` to a router |
@@ -89,14 +89,13 @@ treat a code in `data/` as known to anyone on the Wi-Fi.
 > be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
 > overwrite it.
 
-## Taking a voucher over
+## One device per code
 
-A new login always wins. `juanfi-setup.rsc` raises `shared-users` to 2 on the
-hotspot user profiles (RouterOS would otherwise refuse the second login before
-the script runs), and `OnLogin.txt` removes the older active session and its
-cookie for the same code. Moving to another AP with the same code drops the old
-device instead of answering "voucher in use", and the old device cannot
-auto-login itself back from its cookie.
+`shared-users` is left at the stock value of 1 and no take-over happens: a code
+that is already online is refused on a second device, and the portal reports
+that as in use ("pause it there or wait 30s") instead of logging in and
+splitting the remaining time across two phones. PAUSE on the status page ends
+the session, so the code is free for the next device.
 
 PAUSE has no screen of its own. It ends the router session and opens the login
 page with the code back in the voucher box and a one-time toast asking for

@@ -202,6 +202,9 @@ function reportSettingsError() {
 
 var ROUTER_TIMEOUT = 3000;
 var VENDO_TIMEOUT = 5000;
+// Rates get their own, longer deadline: the vendo is a single-threaded ESP, and
+// it can be mid-way through a coin poll when the page asks for the rate list.
+var RATES_TIMEOUT = 6000;
 
 var voucher = (function(){ try { var k = scopedKey('activeVoucher'); var v = getStorageValue(k); if (v != null) return v; // migrate bare key once
 	var bare = getStorageValue('activeVoucher'); if (bare != null && bare !== "") { setActiveVoucher(bare); removeStorageValue('activeVoucher'); return bare; } return ""; } catch(e){ return ""; } })();
@@ -2427,41 +2430,90 @@ function humanDuration(mins) {
 	return parts.join(" ");
 }
 
-function loadRates() {
+// The vendo answers /getRates with its rates.data file: one rate per "|",
+// fields split by "#" (name#price#minutes#validity#dataLimit#profile). The
+// parser below mirrors the firmware's own split. A hand-edited copy of that
+// file can come back with newlines between rows instead of pipes, so both are
+// accepted rather than blanking the table over one stray line break.
+function parseRatesBody(text) {
+	var rows = String(text == null ? "" : text).replace(/\r/g, "").split(/\||\n|;/);
+	var out = [];
+	for (var i = 0; i < rows.length; i++) {
+		var row = rows[i].replace(/^\s+|\s+$/g, "");
+		if (row == "") { continue; }
+		var c = row.split("#");
+		if (c.length < 4 || String(c[0]).replace(/^\s+|\s+$/g, "") == "") { continue; }
+		out.push(c);
+	}
+	return out;
+}
+
+function ratesTableHtml(rows) {
+	var html = "<div class='table-responsive'><table class='table table-striped'>";
+	html += "<thead><tr><th scope=\"col\">Rate</th><th scope=\"col\">Time</th><th scope=\"col\">Expiry</th>";
+	html += "</tr></thead><tbody>";
+	for (var i = 0; i < rows.length; i++) {
+		var c = rows[i];
+		html += "<tr><td>" + escHtml(rateDisplay(c[0], c[1])) + "</td>";
+		html += "<td>" + humanDuration(c[2]) + "</td>";
+		html += "<td>" + humanDuration(c[3]) + "</td>";
+		html += "</tr>";
+	}
+	return html + "</tbody></table></div>";
+}
+
+// Just the host the request went to, for the failure line: a customer cannot
+// read a console, and "no answer from 10.0.0.254" is what tells the operator
+// whether the portal looked at the right box at all.
+function vendoHostLabel() {
+	var h = "";
+	try {
+		h = String(vendoUrl("")).replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/.*$/, "");
+	} catch (e) {}
+	return h;
+}
+
+function showRatesError(why) {
+	$("#ratesBody").html('<p class="rates-err">Rates are unavailable right now. ' + escHtml(why) +
+		' <button type="button" class="btn rates-retry" onclick="loadRates(); return false">RETRY</button></p>');
+}
+
+// One retry: the ESP drops or stalls a request while it is busy with the coin
+// slot, and a second ask a moment later normally lands.
+function loadRates(attempt) {
+	var tries = (attempt == null) ? 1 : attempt;
 	$("#ratesBody").html("<p>Loading Wi-Fi rates…</p>");
 	return $.ajax({
 		type: "GET",
+		// text, never the sniffed type: a box that serves rates.data as
+		// application/json made jQuery try to parse "5#60#60|" as JSON, throw,
+		// and land in .fail() with a perfectly good rate list in hand.
+		dataType: "text",
+		cache: false,
 		url: vendoUrl("/getRates?date=" + (new Date().getTime())),
-		timeout: VENDO_TIMEOUT
+		timeout: RATES_TIMEOUT
 	}).done(function (data) {
-		var rows = String(data).split("|");
-		var usable = 0;
-		for (var r = 0; r < rows.length; r++) {
-			if (rows[r] == "") { continue; }
-			var c = rows[r].split("#");
-			if (c.length >= 4 && String(c[0]).trim() != "") { usable++; }
+		var text = String(data == null ? "" : data);
+		// An HTML page here is the box's admin page or a captive redirect, not
+		// a rate list. Reporting "no rates configured" would send the operator
+		// to a screen that is not the problem.
+		if (text.indexOf("<") !== -1) {
+			showRatesError("The coin box answered with a web page instead of a rate list.");
+			return;
 		}
-		if (usable == 0) {
+		var rows = parseRatesBody(text);
+		if (rows.length == 0) {
 			$("#ratesBody").html("<p>No Wi-Fi rates configured on this vendo yet.</p>");
 			return;
 		}
-		var html = "<div class='table-responsive'><table class='table table-striped'>";
-		html += "<thead><tr><th scope=\"col\">Rate</th><th scope=\"col\">Time</th><th scope=\"col\">Expiry</th>";
-		html += "</tr></thead><tbody>";
-		for (var r = 0; r < rows.length; r++) {
-			if (rows[r] == "") { continue; }
-			var c = rows[r].split("#");
-			if (c.length < 4 || String(c[0]).trim() == "") { continue; }
-			html += "<tr><td>" + escHtml(rateDisplay(c[0], c[1])) + "</td>";
-			html += "<td>" + humanDuration(c[2]) + "</td>";
-			html += "<td>" + humanDuration(c[3]) + "</td>";
-			html += "</tr>";
+		$("#ratesBody").html(ratesTableHtml(rows));
+	}).fail(function () {
+		if (tries > 1) {
+			setTimeout(function () { try { loadRates(tries - 1); } catch (e) {} }, 1200);
+			return;
 		}
-		html += "</tbody></table></div>";
-		$("#ratesBody").html(html);
-	}).fail(function (xhr, status, err) {
-		var why = "Rates are unavailable right now.";
-		$("#ratesBody").html('<p class="rates-err">' + why + "</p>");
+		var host = vendoHostLabel();
+		showRatesError(host ? ("The coin box at " + host + " did not answer.") : "The coin box did not answer.");
 	});
 }
 
