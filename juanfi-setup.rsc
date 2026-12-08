@@ -9,6 +9,8 @@
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
 #   - trial users the hotspot's own trial left behind
 #   - FastTrack bypass rule for the hotspot subnets
+#   - walled-garden / ip-binding / input rules so the vendo stays reachable
+#     while nobody is logged in (edit VENDO below for another address)
 #   - the site-id file the portal reads from data/site-id.txt
 #
 # OnLogin.txt and OnLogout.txt are NOT installed here. Paste them yourself into
@@ -17,6 +19,8 @@
 :local PROF "hsprof1";
 :local NTP1 "216.239.35.8";
 :local NTP2 "216.239.35.4";
+# the vendo's static address (static in the JuanFi admin panel)
+:local VENDO "10.0.0.254";
 
 :put "=== JuanFiV2 setup ===";
 
@@ -90,6 +94,30 @@
 # --- FastTrack bypass for the hotspot subnets ---
 :if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
   :do { /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before="top" comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
+};
+
+# --- the vendo must be reachable before anyone logs in ---
+# The rate list on the login page is read straight from the vendo by a phone
+# that is not logged in yet. A hotspot intercepts web requests from such a
+# phone and answers with the login page, so the portal's GET to
+# http://<vendo>/getRates comes back as the portal, the rates never render, and
+# the vendo's own admin page looks unreachable -- which is exactly what happens
+# with the internet down, when every phone is back in the not-logged-in state.
+# JuanFi's own setup allowlists the vendo for this; the three rules below are
+# the same ones, kept here so they survive a fresh hotspot build. Run the
+# script once per vendo address in a multi-vendo site.
+:if ([:len [/ip hotspot walled-garden ip find dst-address=$VENDO]] = 0) do={
+  :do { /ip hotspot walled-garden ip add action=accept dst-address=$VENDO comment="vendo" } on-error={ :log warning "setup: vendo walled-garden not added" }
+} else={
+  :do { /ip hotspot walled-garden ip set [find dst-address=$VENDO] action=accept disabled=no } on-error={ :log warning "setup: vendo walled-garden not updated" }
+};
+# bypassed, so the vendo's own traffic is not held at the login page either
+:if ([:len [/ip hotspot ip-binding find address=$VENDO]] = 0) do={
+  :do { /ip hotspot ip-binding add address=$VENDO type=bypassed comment="vendo" } on-error={ :log warning "setup: vendo ip-binding not added" }
+};
+# and the vendo may reach the router itself (API, DNS) with nobody logged in
+:if ([:len [/ip firewall filter find chain=input comment="vendo"]] = 0) do={
+  :do { /ip firewall filter add chain=input action=accept src-address=$VENDO place-before=0 comment="vendo" } on-error={ :log warning "setup: vendo input rule not added" }
 };
 
 # --- site id (written once, never overwritten) ---

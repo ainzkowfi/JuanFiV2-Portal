@@ -21,7 +21,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack, vendo reachability and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `tools/deploy.js` | Stamps `?v=` cache tokens and uploads `hotspot/` to a router |
@@ -30,7 +30,8 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 
 1. Clone or download this repository.
 2. Upload the contents of `hotspot/` to your MikroTik hotspot HTML directory.
-3. Run/import `juanfi-setup.rsc` to apply the required settings. The first
+3. Run/import `juanfi-setup.rsc` to apply the required settings (set the
+   `VENDO` address at the top if your vendo is not `10.0.0.254`). The first
    thing it does is `/export file=jf-backup-before-setup`, so a wrong import can
    be undone with `/import jf-backup-before-setup.rsc` (passwords are masked in
    an export, so keep the admin password somewhere else too).
@@ -108,6 +109,33 @@ name it submitted, so the status page does not adopt it as the phone's voucher:
 the voucher box, the voucher history and the stored active voucher only ever
 hold codes the vendo generated, and a member who logs out does not come back to
 their username sitting in the voucher field.
+
+## The vendo and the login page
+
+The rate list is read by the customer's phone straight from the vendo
+(`http://<vendo-ip>/getRates`), and that happens **before** the phone logs in.
+A hotspot intercepts web requests from a phone that is not logged in and
+answers with the login page, so without an exception the request comes back as
+the portal: the rates never render, and typing the vendo's address in the same
+browser looks like the vendo is unreachable.
+
+That is why a vendo can look fine from a logged-in device or from a phone on
+mobile data and dead on the login page or with the internet down -- when the
+WAN is out every phone is back in the not-logged-in state. Nothing in this
+portal needs the internet: every request goes to the router's own address or
+to the vendo's local IP. The exception lives on the router:
+
+```
+/ip hotspot walled-garden ip add action=accept dst-address=10.0.0.254 comment=vendo
+/ip hotspot ip-binding add address=10.0.0.254 type=bypassed comment=vendo
+/ip firewall filter add chain=input action=accept src-address=10.0.0.254 place-before=0 comment=vendo
+```
+
+`juanfi-setup.rsc` adds these three, using the `VENDO` local at the top of the
+script (default `10.0.0.254`). Change it if the vendo has another static
+address, and run the script once per vendo on a multi-vendo site. To check from
+a phone that is not logged in, open `http://10.0.0.254/getRates` -- it has to
+answer with the rate lines (`name#price#minutes#validity`), not with the portal.
 
 ## Testing without a router
 
