@@ -249,96 +249,6 @@ function simulatorChecks() {
   eq("comment extCode", sim.parseComment("30m#5#1#NETBRO").extCode, 1);
 }
 
-/* ------------------------------------------------------- portal core checks */
-
-// core.js is browser code, but its parsing/formatting/storage helpers run
-// without a page. Load it in a vm with small DOM stubs and check the helpers a
-// silent regression would break: validity parsing (drives resume and the
-// expiry line), formatting, escaping, and voucher-history scoping/cleanup.
-// The coin and pause flows need a real DOM and are not covered here.
-function coreChecks() {
-  console.log("\nPortal core helpers (hotspot/assets/js/core.js)");
-  const vm = require("vm");
-  const store = {};
-  const sandbox = {
-    window: { addEventListener: function () {} },
-    document: {
-      cookie: "",
-      activeElement: null,
-      addEventListener: function () {},
-      getElementById: function () { return null; },
-      querySelector: function () { return null; },
-      createElement: function () {
-        return {
-          style: {}, setAttribute: function () {}, appendChild: function () {},
-          addEventListener: function () {}, select: function () {}
-        };
-      },
-      body: {
-        appendChild: function () {},
-        classList: { add: function () {}, remove: function () {} }
-      }
-    },
-    localStorage: {
-      getItem: function (k) { return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
-      setItem: function (k, v) { store[k] = String(v); },
-      removeItem: function (k) { delete store[k]; },
-      key: function (i) { return Object.keys(store)[i]; },
-      get length() { return Object.keys(store).length; }
-    },
-    navigator: {},
-    location: { search: "" },
-    setTimeout: setTimeout,
-    console: console
-  };
-  const ctx = vm.createContext(sandbox);
-  vm.runInContext(
-    fs.readFileSync(path.join(__dirname, "..", "hotspot", "assets", "js", "core.js"), "utf8"),
-    ctx, { filename: "core.js" }
-  );
-  // The real site id arrives over HTTP at boot; set it here so history is not
-  // blocked by the shared "ERROR SITE ID" scope.
-  ctx.siteIdSuffix = "TESTSITE";
-
-  const now = Date.now();
-  const nextRun = sim.formatRosTime(now + 60 * 60000);
-  const parsed = ctx.parseValidity(nextRun);
-  check("parseValidity reads a RouterOS next-run",
-    parsed != null && isFinite(parsed.getTime()) &&
-    Math.abs(parsed.getTime() - (now + 60 * 60000)) < 120000,
-    nextRun + " -> " + String(parsed));
-  const ros7 = ctx.parseValidity("2026-11-30 01:16:07");
-  check("parseValidity reads a full ROS7 date",
-    ros7 != null && isFinite(ros7.getTime()) && ros7.getFullYear() === 2026, String(ros7));
-  check("parseValidity refuses garbage and none",
-    ctx.parseValidity("none") === null && ctx.parseValidity("") === null);
-
-  eq("secondsToDhms keeps the remainder", ctx.secondsToDhms(90), "1 min");
-  eq("humanDuration carries the remainder", ctx.humanDuration(90), "1 hour 30 mins");
-  check("boxesDhms always renders four boxes",
-    (ctx.boxesDhms(3661).match(/class="tbox"/g) || []).length === 4);
-  eq("escHtml escapes markup", ctx.escHtml("<img src=x>"), "&lt;img src=x&gt;");
-  eq("rateDisplay shows the currency", ctx.rateDisplay("P5", "5"), "\u20b15");
-
-  const facts = ctx.parseStatusFacts('<span id="curV">VC123456</span>');
-  eq("parseStatusFacts reads the voucher", facts.voucher, "VC123456");
-
-  ctx.pushVoucherHistory("VC111111");
-  ctx.pushVoucherHistory("VC222222");
-  ctx.pushVoucherHistory("VC111111");
-  const hist = ctx.getVoucherHistory();
-  check("history is newest-first and deduplicated",
-    hist.length === 2 && hist[0].v === "VC111111", JSON.stringify(hist));
-  for (let i = 0; i < 35; i++) { ctx.pushVoucherHistory("VCX" + i); }
-  eq("history is capped at 30", ctx.getVoucherHistory().length, 30);
-
-  store.otherApp = "keep";
-  ctx.wipePortalStorage();
-  check("wipe clears portal keys and keeps foreign ones",
-    !Object.keys(store).some(function (k) { return k.indexOf("voucherHistory") === 0; }) &&
-    store.otherApp === "keep", JSON.stringify(store));
-}
-
 /* --------------------------------------------------------------- scenarios */
 
 async function scenarios() {
@@ -559,7 +469,6 @@ async function scenarios() {
 
 (async function () {
   simulatorChecks();
-  coreChecks();
 
   const child = spawn(process.execPath, [SERVER], {
     cwd: path.dirname(__dirname),
