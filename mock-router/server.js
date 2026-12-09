@@ -579,7 +579,11 @@ const server = http.createServer(function (req, res) {
       const ch = chaps.get(mac);
       let okPassword = false;
       if (ch && /^[0-9a-f]{32}$/i.test(password)) {
-        okPassword = password.toLowerCase() === md5(ch.id + code + ch.challenge);
+        // The portal hashes an empty password for vouchers (the vendo creates
+        // them that way) and the member password otherwise. Accept both the
+        // empty password and the code itself, which is what the tests send.
+        const pw = password.toLowerCase();
+        okPassword = pw === md5(ch.id + "" + ch.challenge) || pw === md5(ch.id + code + ch.challenge);
       } else if (password === "") {
         okPassword = true; // voucher PAP: empty password
       } else {

@@ -149,7 +149,10 @@ function applySettings(text) {
 	try {
 		var __setJson = null;
 		try {
-			__setJson = JSON.parse(text || "{}");
+			// A settings.json edited on Windows can start with a UTF-8 BOM;
+			// JSON.parse rejects it and the portal silently fell back to every
+			// default even though the file was there and readable.
+			__setJson = JSON.parse(String(text || "{}").replace(/^\uFEFF/, ""));
 		} catch (e3) {
 			// Served but unparseable - in practice a missing comma or brace from
 			// hand-editing. Swallowing this made a broken settings.json look

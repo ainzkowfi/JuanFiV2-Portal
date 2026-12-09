@@ -1,5 +1,14 @@
-# HSFilePath for this repo: hAP lite = "hotspot" (hex/hAP-ax use "flash/hotspot").
-:local HSFilePath "hotspot";
+# HSFilePath: the hotspot html directory. Probe the usual folders (the same
+# way juanfi-setup.rsc does) instead of hardcoding one: a router serving
+# flash/hotspot must not have its session files written to hotspot/data,
+# where the portal can never read them.
+:local HSFilePath "";
+:foreach jfCand in={"flash/hotspot"; "hotspot"} do={
+  :if ($HSFilePath = "") do={
+    :if ([/file find name=($jfCand . "/login.html")] != "") do={ :set HSFilePath $jfCand };
+  };
+};
+:if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
 # --- # Get User Data ---
 :local aUsrNote [/ip hotspot user get $user comment];
 /ip hotspot user set [find name=$user] comment="";
