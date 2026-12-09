@@ -77,9 +77,10 @@
 
 # --- trial users left behind by the hotspot's own trial ---
 # login-by still contains trial, and RouterOS adds a "T-<mac>" user for every
-# device that uses it, then never removes it. The list therefore grows forever
-# and unused trial names crowd the real vouchers. Only a trial user with no live
-# session is removed here, so an active trial keeps running.
+# device that uses it, then never removes it. Only a trial user with no live
+# session is removed here, so an active trial keeps running. This runs once per
+# import: the list keeps growing afterwards, so re-run the import (or remove T-
+# users by hand) when it gets long.
 :foreach jfTU in=[/ip hotspot user find] do={
   :do {
     :local jfTName [/ip hotspot user get $jfTU name];
@@ -92,9 +93,17 @@
 };
 
 # --- FastTrack bypass for the hotspot subnets ---
-:if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
-  :do { /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before="top" comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
-};
+# Only when FastTrack is actually in use: a router without the fasttrack rule
+# needs nothing. A plain accept at the top of forward would run before the
+# hotspot jump and let clients out without logging in, so it is scoped to
+# established traffic and placed right before the fasttrack rule.
+:local ftRules [/ip firewall filter find action=fasttrack-connection];
+:if ([:len $ftRules] > 0) do={
+  :if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
+    :local ftFirst [:pick $ftRules 0];
+    :do { /ip firewall filter add chain=forward action=accept connection-state=established,related protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before=$ftFirst comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
+  };
+} else={ :put "no fasttrack rule: nothing to bypass" };
 
 # --- the vendo must be reachable before anyone logs in ---
 # The rate list on the login page is read straight from the vendo by a phone

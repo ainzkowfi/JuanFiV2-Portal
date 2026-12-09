@@ -29,13 +29,18 @@
   :set jfMac ($jfMac . $chr)
 }
 :local jfFile ($HSFilePath . "/data/" . $jfMac . ".txt");
+:local jfDataDir ($HSFilePath . "/data/");
 # Every scheduler this script creates runs the same event: end the session,
-# drop its cookie, remove itself and the record -- never the voucher user, so
+# drop its cookie, remove itself and the records -- never the voucher user, so
 # the code stays reusable.
+# Records are removed by content, not by this device's file name: one code can
+# be logged in on two devices, each with its own data/<mac>.txt, and deleting
+# only the first device's file left the other record claiming an expiry that
+# already passed (the next login then rebuilt a scheduler in the past).
 :local jfEvent ("/ip hotspot active remove [find user=$user];\r\n" . \
   "/ip hotspot cookie remove [find user=$user];\r\n" . \
   "/system scheduler remove [find name=$user];\r\n" . \
-  ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n")
+  ":foreach jfF in=[/file find] do={:do { :if ([:pick [/file get $jfF name] 0 [:len \"" . $jfDataDir . "\"]] = \"" . $jfDataDir . "\") do={:if ([:pick [/file get $jfF contents] 0 [:len \"" . $user . "\"]] = \"" . $user . "\") do={/file remove $jfF}}} on-error={}};\r\n")
 
 # --- # Purchased time: create or extend the validity scheduler ---
 # FIX: validity must be >0, and only a live sale comment may start a countdown.

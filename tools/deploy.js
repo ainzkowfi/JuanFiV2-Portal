@@ -126,8 +126,11 @@ function upload(legacy) {
   });
   const argv = (legacy ? ["-O"] : []).concat(["-r"], files, [target + ":" + remoteDir + "/"]);
   console.log("scp " + argv.join(" "));
+  // stderr is captured (not inherited) so the caller can tell "this scp does
+  // not know -O" from a real failure and retry; inherit made r.stderr null
+  // and the retry below unreachable.
   const r = spawnSync("scp", argv, {
-    cwd: PORTAL, stdio: "inherit"
+    cwd: PORTAL, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8"
   });
   return r;
 }
@@ -142,10 +145,12 @@ if (r.error && r.error.code === "ENOENT") {
   console.error("scp was not found. Install an OpenSSH client and retry.");
   process.exit(1);
 }
-if (r.status !== 0 && /unknown option|invalid option/i.test(String(r.stderr || ""))) {
+if (r.status !== 0 && /unknown option|invalid option|illegal option/i.test(String(r.stderr || ""))) {
+  console.log("this scp does not know -O, retrying without it");
   r = upload(false);
 }
 if (r.status !== 0) {
+  if (r.stderr) { process.stderr.write(String(r.stderr)); }
   console.error("upload failed (exit " + r.status + ")");
   process.exit(r.status || 1);
 }

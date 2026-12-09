@@ -21,9 +21,10 @@ node mock-router/test.js
 Starts the server on a throwaway port and state directory, then checks the
 flows the recent fixes touched: CHAP and PAP login, the session file, reusing
 a code, the coin flow, voucher conversion, the no-expiry `#none` file, expiry
-and the settings/site-id responses. It also unit-tests
-`routeros-sim.js`. Exits non-zero on the first failure, so it can run in CI
-without installing anything.
+and the settings/site-id responses. It also unit-tests `routeros-sim.js` and the
+pure helpers in `core.js` (validity parsing, formatting, voucher-history
+scoping). Exits non-zero when any check fails, so it can run in CI without
+installing anything.
 
 ## What it answers
 

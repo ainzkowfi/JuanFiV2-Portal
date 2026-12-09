@@ -1306,21 +1306,9 @@ function hideBoot() {
 	}, 450);
 }
 
-function __stepSecs(t0) {
-	try { return (((new Date()).getTime() - t0) / 1000).toFixed(1) + "s"; }
-	catch (e) { return ""; }
-}
-var __bootTotal = 0;
-var __bootDoneCount = 0;
-function __renderBoot() {
-	setBootText("Loading… " + __bootDoneCount + "/" + __bootTotal);
-}
 function __bootSettle(label, t0, promise, soft) {
 	__bootDoneCount++;
 	__renderBoot();
-	try {
-		var ok = (promise && typeof promise.state === "function") ? promise.state() == "resolved" : true;
-	} catch (e) {}
 }
 function timedStep(label, promise, soft) {
 	var t0 = (new Date()).getTime();
@@ -2750,6 +2738,11 @@ function resumeSession() {
 			var hash = str.lastIndexOf("#");
 			var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 			var validUntil = hash < 0 ? null : parseValidity(str.slice(hash + 1));
+			// "#none" is a deliberate record for an unlimited session, not a
+			// missing date: parseValidity returns null for it, and treating
+			// that as stale wiped a live voucher on every reload.
+			var noExpiry = hash >= 0 && String(str.slice(hash + 1)).trim().toLowerCase() === "none";
+			validUntil = (hash < 0 || noExpiry) ? null : validUntil;
 			// A member login writes "<account>#none". It is not a voucher, and
 			// it must not take the customer's own code out of storage.
 			if (isMemberUser(fileVoucher)) {
@@ -2757,7 +2750,7 @@ function resumeSession() {
 				return;
 			}
 				// Stale session file (empty, dateless, or expired voucher):
-				if (fileVoucher == "" || validUntil == null || validUntil.getTime() < new Date().getTime()) {
+				if (fileVoucher == "" || (!noExpiry && (validUntil == null || validUntil.getTime() < new Date().getTime()))) {
 					removeActiveVoucher();
 					d.resolve();
 					return;

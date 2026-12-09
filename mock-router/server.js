@@ -108,7 +108,11 @@ function parseCookies(req) {
   raw.split(";").forEach(function (part) {
     const i = part.indexOf("=");
     if (i < 0) { return; }
-    out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    const name = part.slice(0, i).trim();
+    const value = part.slice(i + 1).trim();
+    // A client can send any bytes; decodeURIComponent throws on a stray "%",
+    // and that throw used to kill the whole server from inside the handler.
+    try { out[name] = decodeURIComponent(value); } catch (e) { out[name] = value; }
   });
   return out;
 }
