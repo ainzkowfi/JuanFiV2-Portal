@@ -8,7 +8,7 @@
 
 <head>
 	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-	<link rel="stylesheet" href="assets/css/core.css?v=3779e0e0">
+	<link rel="stylesheet" href="assets/css/core.css?v=975acdae">
 	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
@@ -114,7 +114,7 @@
 			<h1 class="brand-big" id="brandHeader">Voucher<em>Hotspot</em></h1>
 			<div class="clientline"><span id="clientIp">10.0.0.1</span> &bull; <span id="clientMac">AA:BB:CC:DD:EE:FF</span></div>
 		</div>
-		<button type="button" id="histBtn" class="iconbtn" aria-label="Voucher history" onclick="showHistoryView(); return false"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>
+		<button type="button" id="histBtn" class="iconbtn" aria-label="Login history" onclick="showHistoryView(); return false"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>
 		<button type="button" id="bankBtn" class="iconbtn" aria-label="Voucher bank" onclick="showBankView(); return false" style="margin-left:8px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="2"/><path d="M7 10V6a5 5 0 0 1 10 0v4"/></svg></button>
 	</header>
 
@@ -209,7 +209,7 @@
 
 	<div id="view-history" style="display: none" role="dialog" aria-modal="true" aria-labelledby="histTitle">
 		<div class="histhead">
-			<h2 class="sub" id="histTitle">Voucher history</h2>
+			<h2 class="sub" id="histTitle">Login history</h2>
 			<button type="button" id="histBack" class="btn btn-info" onclick="closeHistoryView(); return false">BACK</button>
 		</div>
 		<div id="vhistFull" class="vhistlist"></div>
@@ -277,7 +277,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=dc48d68b"></script>
+		<script src="assets/js/core.js?v=4f484b9d"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -327,6 +327,7 @@
 				// A voucher login: forget the member name an earlier member login parked,
 			// or this session's code would be kept out of the voucher box.
 			try { sessionStorage.removeItem("__jfMemberLogin"); } catch (e) { }
+			try { sessionStorage.removeItem("__jfMemberPw"); } catch (e) { }
 			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
@@ -385,6 +386,11 @@
 			// status page does not adopt it as this phone's voucher code (that is
 			// what put a member username into the voucher box after logout).
 			try { sessionStorage.setItem("__jfMemberLogin", String(document.login.username.value || "").trim()); } catch (e) { }
+			// Park the password too, transiently: render() on the status page
+			// consumes it into the member history entry (only a SUCCESSFUL
+			// login is recorded) and clears it; a failed login clears it in
+			// core.js, a voucher login clears it below.
+			try { sessionStorage.setItem("__jfMemberPw", String(document.login.password.value || "")); } catch (e) { }
 			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
 				if (window.chapId && typeof hexMD5 === "undefined") {
 					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });

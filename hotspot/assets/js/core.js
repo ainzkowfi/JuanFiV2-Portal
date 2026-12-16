@@ -639,9 +639,15 @@ function adoptScopedVoucher(fill) {
 		if (!sv) {
 			try {
 				var hist = getVoucherHistory();
-				// Newest first, and any entry is a code this phone has already
-				// used successfully, so it beats a MAC nobody typed.
-				if (hist && hist.length && hist[0] && hist[0].v) { sv = String(hist[0].v); }
+				// Newest first, and any voucher entry is a code this phone has
+				// already used successfully, so it beats a MAC nobody typed.
+				// Member entries are skipped: an account name is not a voucher
+				// code and must never land in the voucher box.
+				if (hist) {
+					for (var hi = 0; hi < hist.length; hi++) {
+						if (hist[hi] && hist[hi].v && !hist[hi].member) { sv = String(hist[hi].v); break; }
+					}
+				}
 			} catch (e2) { }
 		}
 		if (!sv) { try { sv = window.__macPrefill || ""; } catch (e3) { } }
@@ -663,8 +669,13 @@ function adoptScopedVoucher(fill) {
 		return sv;
 	} catch (e) { return ""; }
 }
-// Voucher history: venue-scoped, max 30, newest first, a new entry pushes
-// the oldest out. List only, codes only (member usernames never recorded).
+// Login history: venue-scoped, max 30, newest first, a new entry pushes
+// the oldest out. Voucher entries are {v,t,m}; member logins are recorded
+// as tagged entries {v,t,m,member:1,pw} (username always, password when the
+// successful login supplied one -- stored on this device only, under the
+// same 90-day prune as the codes). The tag is load-bearing: adopt/resume
+// paths must never treat a member name as a voucher code, and the history
+// tap must fill the member form, not the voucher box.
 var VOUCH_HISTORY_MAX = 30;
 // Codes older than these are dropped on the first read after the site scope
 // resolves. History is "codes I used", so 90 days is plenty; a banked code can
@@ -690,7 +701,14 @@ var __histBlocked = false;
 function histBlocked() { return !!__histBlocked || !siteScopeReady(); }
 function flushPendingHistory() {
 	var q = __pendingHistPush; __pendingHistPush = [];
-	for (var i = 0; i < q.length; i++) { try { pushVoucherHistory(q[i]); } catch (e) {} }
+	for (var i = 0; i < q.length; i++) {
+		try {
+			var it = q[i];
+			if (it && typeof it === "object" && it.member) { pushMemberHistory(it.v, it.pw); }
+			else if (it && typeof it === "object") { pushVoucherHistory(it.v); }
+			else { pushVoucherHistory(it); }
+		} catch (e) {}
+	}
 }
 function pruneVoucherList(base, max, ttlMs) {
 	var raw = getStorageValue(scopedKey(base));
@@ -724,16 +742,56 @@ function pruneVoucherStore() {
 	try { pruneVoucherList('voucherBank', VOUCH_BANK_MAX, VOUCH_BANK_TTL_MS); } catch (e) {}
 }
 function getVoucherHistory() { if (histBlocked()) { return []; } pruneVoucherStore(); try { var h = JSON.parse(getStorageValue(scopedKey('voucherHistory')) || "[]"); return Array.isArray(h) ? h : []; } catch (e) { return []; } }
+function queueHistoryEntry(entry) {
+	try {
+		for (var i = 0; i < __pendingHistPush.length; i++) {
+			var q = __pendingHistPush[i];
+			var qv = (q && typeof q === "object") ? q.v : q;
+			var qm = (q && typeof q === "object" && q.member) ? 1 : 0;
+			if (String(qv || "") === String(entry.v || "") && qm === (entry.member ? 1 : 0)) { return; }
+		}
+		if (__pendingHistPush.length < 30) {
+			__pendingHistPush.push(entry);
+			try { setStorageValue('pendingHistQueue', JSON.stringify(__pendingHistPush)); } catch (e) {}
+		}
+	} catch (e) {}
+}
+function recordHistoryEntry(entry) {
+	if (!entry || !entry.v) { return; }
+	if (histBlocked()) { queueHistoryEntry(entry); return; }
+	// Same kind + same value replaces (and re-dates) the old entry; a voucher
+	// code and a member account that happen to share a string stay separate.
+	var h = getVoucherHistory().filter(function (e) { return !(e && String(e.v || "") === String(entry.v || "") && !!e.member === !!entry.member); });
+	h.unshift(entry);
+	try { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h.slice(0, VOUCH_HISTORY_MAX))); } catch (e) {}
+	try { paintVoucherHistory(); } catch (e) {}
+}
 function pushVoucherHistory(vc) {
 	vc = String(vc || "").trim();
 	if (!vc) { return; }
-	if (histBlocked()) { try { if (__pendingHistPush.indexOf(vc) === -1 && __pendingHistPush.length < 30) { __pendingHistPush.push(vc); try { setStorageValue('pendingHistQueue', JSON.stringify(__pendingHistPush)); } catch (e) {} } } catch (e) {} return; }
-	var h = getVoucherHistory().filter(function (e) { return String((e && e.v) || "") !== vc; });
 	var m = "";
 	try { m = String(window.mac || "").toUpperCase(); } catch (e2) {}
-	h.unshift({ v: vc, t: Date.now(), m: m });
-	try { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h.slice(0, VOUCH_HISTORY_MAX))); } catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
+	recordHistoryEntry({ v: vc, t: Date.now(), m: m });
+}
+// Member logins are recorded only from a successful status render (see
+// render()), with the password parked at submit time in portal.html. When
+// this session supplied no password (e.g. a fresh tab recognized the member
+// from history), the previously saved one is kept instead of blanking it.
+function pushMemberHistory(name, pw) {
+	name = String(name || "").trim();
+	if (!name) { return; }
+	pw = (pw == null) ? "" : String(pw);
+	if (!pw) {
+		try {
+			var h = getVoucherHistory();
+			for (var i = 0; i < h.length; i++) {
+				if (h[i] && h[i].member && String(h[i].v || "").trim().toLowerCase() === name.toLowerCase() && h[i].pw) { pw = String(h[i].pw); break; }
+			}
+		} catch (e) {}
+	}
+	var m = "";
+	try { m = String(window.mac || "").toUpperCase(); } catch (e2) {}
+	recordHistoryEntry({ v: name, t: Date.now(), m: m, member: 1, pw: pw });
 }
 function useHistoryVoucher(vc) {
 	vc = String(vc || "");
@@ -753,13 +811,52 @@ function useHistoryVoucher(vc) {
 	} catch (e) {}
 	try { $.toast({ title: 'Copied', content: "Voucher copied to clipboard", type: 'success', delay: 2500 }); } catch (e) {}
 }
+// Picking a member entry fills the MEMBER form (never the voucher box) and
+// opens that section; nothing is submitted -- the customer taps Login.
+function useHistoryMember(entry) {
+	var name = String((entry && entry.v) || "").trim();
+	if (!name) { return; }
+	window.__voucherTouched = true;
+	try { cancelAutoLogin(); } catch (e) {}
+	try { closeHistoryView(); } catch (e) {}
+	// On the status view there is no member form on screen (a logout reloads
+	// the page anyway), so mirror the voucher row there: copy the username.
+	// The password is never put on the clipboard.
+	var onLoginView = (typeof STATE === "undefined" || STATE === "login");
+	if (!onLoginView) {
+		try {
+			if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(name); }
+			else { var ta = document.createElement('textarea'); ta.value = name; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} document.body.removeChild(ta); }
+		} catch (e) {}
+		try { $.toast({ title: 'Copied', content: "Member username copied to clipboard", type: 'success', delay: 2500 }); } catch (e) {}
+		return;
+	}
+	var pw = (entry && entry.pw) ? String(entry.pw) : "";
+	try {
+		var body = document.getElementById('memberSectionBody');
+		if (body) { body.style.display = "block"; }
+		var head = document.getElementById('memberSectionBodyHead');
+		if (head) { head.setAttribute("aria-expanded", "true"); }
+		var mu = document.getElementById('memberUsername');
+		if (mu) { mu.value = name; }
+		var mp = document.getElementById('memberPassword');
+		if (mp) { mp.value = pw; }
+	} catch (e) {}
+	try { $.toast({ title: 'Member login', content: pw ? "Account filled — tap Login to continue" : "Username filled — enter your password", type: 'success', delay: 3000 }); } catch (e) {}
+	try {
+		var pwEl = document.getElementById('memberPassword');
+		var btn = document.querySelector('.memlogin');
+		if (!pw && pwEl && pwEl.focus) { pwEl.focus(); }
+		else if (btn && btn.focus) { btn.focus(); }
+	} catch (e) {}
+}
 function paintVoucherHistory() {
 	var box = document.getElementById('vhistFull');
 	if (!box) { return; }
-	if (histBlocked()) { box.textContent = "Voucher history is unavailable on this network."; return; }
+	if (histBlocked()) { box.textContent = "Login history is unavailable on this network."; return; }
 	var h = getVoucherHistory();
 	box.innerHTML = "";
-	if (!h.length) { box.textContent = "No vouchers yet."; return; }
+	if (!h.length) { box.textContent = "No saved logins yet."; return; }
 	h.forEach(function (e) {
 		var r = document.createElement('button');
 		r.type = 'button';
@@ -770,9 +867,16 @@ function paintVoucherHistory() {
 		c.className = 'vhist-code';
 		c.textContent = e.v;
 		left.appendChild(c);
+		if (e.member) {
+			var badge = document.createElement('span');
+			badge.className = 'vhist-badge';
+			badge.textContent = 'MEMBER';
+			left.appendChild(badge);
+		}
 		var sub = "";
 		try { sub = new Date(e.t).toLocaleDateString(); } catch (err) {}
 		if (e.m) { sub += (sub ? " · " : "") + e.m; }
+		if (e.member) { sub += ((sub ? " · " : "") + (e.pw ? "Member login · password saved" : "Member login")); }
 		if (sub) {
 			var s = document.createElement('span');
 			s.className = 'vhist-sub';
@@ -785,8 +889,10 @@ function paintVoucherHistory() {
 		cp.setAttribute('aria-hidden', 'true');
 		cp.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
 		r.appendChild(cp);
-		r.setAttribute('data-vc', e.v);
-		r.addEventListener('click', function () { useHistoryVoucher(this.getAttribute('data-vc')); });
+		r.addEventListener('click', function () {
+			if (e.member) { useHistoryMember(e); }
+			else { useHistoryVoucher(e.v); }
+		});
 		box.appendChild(r);
 	});
 }
@@ -1049,17 +1155,34 @@ function getReLoginFlag() { return getStorageValue('reLogin'); }
 function setReLoginFlag() { return setStorageValue('reLogin', "1"); }
 function removeReLoginFlag() { return removeStorageValue('reLogin'); }
 
-// A member login is not a voucher. portal.html parks the account name it sent
-// before submitting, so a page that later sees the same name coming back from
-// the router can tell the two apart: the voucher box, the voucher history and
-// the stored active voucher are only ever for codes the vendo generated.
+// A member login is not a voucher. portal.html parks the account name (and
+// password, for the history entry) it sent before submitting, so a page that
+// later sees the same name coming back from the router can tell the two
+// apart: the voucher box and the stored active voucher are only ever for
+// codes the vendo generated. History does record member logins, but as
+// tagged member entries (see pushMemberHistory), never as voucher codes.
 function memberLoginName() {
 	try { return String(sessionStorage.getItem("__jfMemberLogin") || "").trim(); } catch (e) { return ""; }
 }
+function memberLoginPw() {
+	try { return String(sessionStorage.getItem("__jfMemberPw") || ""); } catch (e) { return ""; }
+}
 function isMemberUser(name) {
+	if (!name) { return false; }
+	var n = String(name).trim().toLowerCase();
+	if (!n) { return false; }
 	var m = memberLoginName();
-	if (!m || !name) { return false; }
-	return String(name).trim().toLowerCase() === m.toLowerCase();
+	if (m && n === m.toLowerCase()) { return true; }
+	// A member recorded in history by an earlier successful login on this
+	// phone is still a member in a fresh tab, where the session park above
+	// is gone -- without this the account name got adopted as a voucher.
+	try {
+		var h = getVoucherHistory();
+		for (var i = 0; i < h.length; i++) {
+			if (h[i] && h[i].member && String(h[i].v || "").trim().toLowerCase() === n) { return true; }
+		}
+	} catch (e) {}
+	return false;
 }
 
 // Write a value the portal chose into the voucher box. If the customer is
@@ -1178,7 +1301,7 @@ function wipePortalStorage() {
 		"redirectLogin", "ignoreSaveCode", "insertCoinRefreshed",
 		"totalCoinReceived", "reLogin", "selectedVendo", "voucherHistory",
 		"voucherBank", "pendingHistQueue", "lastUp", "lastDown"];
-	var scopedBases = ["activeVoucher", "activeVoucher_ts", "isPaused", "reLogin", "selectedVendo", "voucherHistory", "voucherBank", "lastUp", "lastDown"];
+	var scopedBases = ["activeVoucher", "activeVoucher_ts", "isPaused", "reLogin", "selectedVendo", "voucherHistory", "voucherBank", "lastUp", "lastDown", "wifiRates"];
 	// Per-voucher keys are <voucher>remain / tempValidity / validity with an
 	// optional _<scope> tail. The old regex was tail-anchored with no scope
 	// allowed, so it only ever matched unscoped ones and every code the
@@ -1467,18 +1590,25 @@ function bootRest() {
 		// and a logged-in one on the status page. PAUSE and a refresh both come
 		// through the same login path, where resumeSession() shows the CONNECT
 		// toast.
-		var jobs = [timedStep("Loading Wi-Fi rates", loadRates(), true)];
+		var ratesPromise = timedStep("Loading Wi-Fi rates", loadRates(), true);
+		var jobs = [ratesPromise];
 		if (state == "login") {
 			jobs.push(timedStep("Checking session", resumeSession(), true));
 		} else {
 			jobs.push(timedStep("Loading session", showValidity(), true));
 			jobs.push(timedStep("Checking voucher", validateStatusVoucher(), true));
 		}
-		// ponytail: reveal at render, jobs paint when they land (same as the
-		// paused path above). Waiting on them kept a dead ESP behind the
-		// loader until the 9s failsafe. queueAutoLogin drains fine after
-		// hideBoot, so early reveal cannot double-login.
-		setTimeout(hideBoot, 120);
+		// Reveal when the rates have actually painted, not at render+120ms:
+		// the loader used to fade out over a "Loading Wi-Fi rates…" placeholder
+		// and the table then popped in underneath it. loadRates' promise
+		// resolves after its terminal paint (table or error). The 3s grace
+		// keeps a dead/slow ESP from holding the loader hostage -- without it
+		// a hanging /getRates (6s timeout + retry) stranded the customer
+		// behind the loader until the 9s failsafe.
+		var revealed = false;
+		function revealBoot() { if (revealed) { return; } revealed = true; hideBoot(); }
+		try { if (ratesPromise && ratesPromise.always) { ratesPromise.always(revealBoot); } } catch (e) {}
+		setTimeout(revealBoot, 3000);
 		$.when.apply($, jobs).always(function () {
 		});
 	});
@@ -1597,11 +1727,19 @@ function render(state) {
 	// even though the session is running on a stored voucher, and recording the
 	// MAC would push a code the customer never used into their history.
 	try {
-		// A member session is not a voucher: recording the account name here is
-		// what put it into the voucher history and, later, the voucher box.
 		if (state != "login" && !window.__memberName) {
 			var hv = getActiveVoucher() || voucher;
 			if (hv) { pushVoucherHistory(hv); }
+		} else if (state != "login" && window.__memberName) {
+			// Successful member login: record it as a tagged member history
+			// entry (never as a voucher code -- that is what used to put the
+			// account name in the voucher box after logout). The password
+			// parked at submit is consumed here and cleared; a re-render in
+			// the same session keeps the already-saved one.
+			var mpw = "";
+			try { mpw = memberLoginPw(); } catch (e) {}
+			pushMemberHistory(window.__memberName, mpw);
+			try { sessionStorage.removeItem("__jfMemberPw"); } catch (e) {}
 		}
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
@@ -2485,10 +2623,101 @@ function showRatesError(why) {
 
 // One retry: the ESP drops or stalls a request while it is busy with the coin
 // slot, and a second ask a moment later normally lands.
+// Single-flight + generation-guarded: boot used to fire this twice (the
+// manual vendo picker's change trigger in applyFlags, then the boot job), and
+// the two responses raced -- a slow failure could paint an error over a good
+// table, or an old vendo's rates over a fresh pick. One logical load at a
+// time per vendo host: a repeat call for the same host joins the pending
+// load, a different host aborts and supersedes it, and stale callbacks
+// (generation mismatch) never paint.
+// Cached (stale-while-revalidate): the last good rates are kept venue-scoped
+// (plus the bare key as the pre-scope fallback, like selectedVendo) tagged
+// with the vendo host they came from. Every load still fetches fresh rates,
+// but a usable cache paints instantly instead of the placeholder, and the
+// fetch then compares canonical parsed rows against the cache: unchanged
+// means the on-screen table is left completely alone (no repaint, no
+// flicker); changed means re-cache and repaint. A failed fetch with a cache
+// on screen keeps the cached table rather than painting an error over it.
+// Returns a Deferred that resolves after the first real paint -- the cached
+// table when there is one (fetch continues in the background), otherwise
+// the fetch's terminal paint -- so the boot reveal can wait for rates being
+// on screen without waiting on the network when a cache hit already did it.
+var __ratesXhr = null;
+var __ratesGen = 0;
+var __ratesDeferred = null;
+var __ratesHost = "";
+var __ratesShown = "";
+// Logical-load-in-flight flag, separate from the Deferred: a cache hit
+// resolves the Deferred at once while the revalidating fetch (and any retry
+// backoff) is still running, and repeat calls must join that load, not
+// abort and restart it.
+var __ratesBusy = false;
+function ratesCanonical(rows) {
+	return rows.map(function (r) {
+		return r.map(function (c) { return String(c == null ? "" : c).trim(); }).join('#');
+	}).join('|');
+}
+function getWifiRatesCache() {
+	try {
+		var raw = getStorageValue(scopedKey('wifiRates'));
+		if (!raw) { raw = getStorageValue('wifiRates'); }
+		if (!raw) { return null; }
+		var o = JSON.parse(raw);
+		if (!o || typeof o.host !== "string" || typeof o.text !== "string" || !(o.rows instanceof Array)) { return null; }
+		return o;
+	} catch (e) { return null; }
+}
+function setWifiRatesCache(host, canonical, rows) {
+	try {
+		var s = JSON.stringify({ host: host, text: canonical, rows: rows });
+		setStorageValue(scopedKey('wifiRates'), s);
+		setStorageValue('wifiRates', s);
+	} catch (e) {}
+}
+function clearWifiRatesCache() {
+	try { removeStorageValue(scopedKey('wifiRates')); } catch (e) {}
+	try { removeStorageValue('wifiRates'); } catch (e) {}
+}
+// Paint the cached table for this host if there is one. Returns true when a
+// usable cache exists (already on screen counts), false otherwise.
+function paintCachedRates(host) {
+	var c = getWifiRatesCache();
+	if (!c || c.host !== host || !c.rows.length) { return false; }
+	if (__ratesShown !== c.text) {
+		$("#ratesBody").html(ratesTableHtml(c.rows));
+		__ratesShown = c.text;
+	}
+	return true;
+}
 function loadRates(attempt) {
-	var tries = (attempt == null) ? 1 : attempt;
-	$("#ratesBody").html("<p>Loading Wi-Fi rates…</p>");
-	return $.ajax({
+	var isRetry = attempt != null;
+	var tries = isRetry ? attempt : 2;
+	var host = "";
+	try { host = vendoUrl(""); } catch (e) {}
+	if (!isRetry && __ratesBusy && __ratesDeferred && __ratesHost === host) {
+		return __ratesDeferred.promise();
+	}
+	var gen, d;
+	if (!isRetry) {
+		__ratesGen++;
+		gen = __ratesGen;
+		if (__ratesXhr) { try { __ratesXhr.abort(); } catch (e) {} }
+		__ratesXhr = null;
+		__ratesDeferred = $.Deferred();
+		__ratesHost = host;
+		__ratesBusy = true;
+	}
+	d = __ratesDeferred || $.Deferred();
+	gen = __ratesGen;
+	if (paintCachedRates(host)) {
+		// Cache hit: rates are already on screen, so settle now and let the
+		// fetch below revalidate in the background.
+		try { d.resolve(); } catch (e) {}
+	} else {
+		$("#ratesBody").html("<p>Loading Wi-Fi rates…</p>");
+		__ratesShown = "";
+	}
+	var xhr = $.ajax({
 		type: "GET",
 		// text, never the sniffed type: a box that serves rates.data as
 		// application/json made jQuery try to parse "5#60#60|" as JSON, throw,
@@ -2497,29 +2726,59 @@ function loadRates(attempt) {
 		cache: false,
 		url: vendoUrl("/getRates?date=" + (new Date().getTime())),
 		timeout: RATES_TIMEOUT
-	}).done(function (data) {
+	});
+	__ratesXhr = xhr;
+	xhr.done(function (data) {
+		if (gen !== __ratesGen) { return; }
+		__ratesBusy = false;
+		if (__ratesXhr === xhr) { __ratesXhr = null; }
 		var text = String(data == null ? "" : data);
 		// An HTML page here is the box's admin page or a captive redirect, not
 		// a rate list. Reporting "no rates configured" would send the operator
-		// to a screen that is not the problem.
+		// to a screen that is not the problem. With a cache on screen that
+		// verdict is wrong too -- keep showing the last good rates.
 		if (text.indexOf("<") !== -1) {
-			showRatesError("The coin box answered with a web page instead of a rate list.");
+			if (!paintCachedRates(host)) {
+				showRatesError("The coin box answered with a web page instead of a rate list.");
+			}
+			try { d.resolve(); } catch (e) {}
 			return;
 		}
 		var rows = parseRatesBody(text);
 		if (rows.length == 0) {
+			clearWifiRatesCache();
+			__ratesShown = "";
 			$("#ratesBody").html("<p>No Wi-Fi rates configured on this vendo yet.</p>");
+			try { d.resolve(); } catch (e) {}
 			return;
 		}
+		var canonical = ratesCanonical(rows);
+		var cached = getWifiRatesCache();
+		if (__ratesShown && cached && cached.host === host && cached.text === canonical) {
+			// Unchanged: the cached table is on screen, leave it alone.
+			try { d.resolve(); } catch (e) {}
+			return;
+		}
+		setWifiRatesCache(host, canonical, rows);
 		$("#ratesBody").html(ratesTableHtml(rows));
+		__ratesShown = canonical;
+		try { d.resolve(); } catch (e) {}
 	}).fail(function () {
+		if (gen !== __ratesGen) { return; }
+		if (__ratesXhr === xhr) { __ratesXhr = null; }
 		if (tries > 1) {
-			setTimeout(function () { try { loadRates(tries - 1); } catch (e) {} }, 1200);
+			var retryGen = gen;
+			setTimeout(function () { if (retryGen === __ratesGen) { try { loadRates(tries - 1); } catch (e) {} } }, 1200);
 			return;
 		}
-		var host = vendoHostLabel();
-		showRatesError(host ? ("The coin box at " + host + " did not answer.") : "The coin box did not answer.");
+		__ratesBusy = false;
+		if (!paintCachedRates(host)) {
+			var label = vendoHostLabel();
+			showRatesError(label ? ("The coin box at " + label + " did not answer.") : "The coin box did not answer.");
+		}
+		try { d.resolve(); } catch (e) {}
 	});
+	return d.promise();
 }
 
 function escHtml(s) {
@@ -2638,6 +2897,9 @@ function resumeSession() {
 					var mpw = document.getElementById("memberPassword");
 					if (mpw && mpw.focus) { mpw.focus(); }
 				} catch (eMR) {}
+				// Failed login: nothing is recorded in history, and the parked
+				// password must not linger in the tab (a retry re-parks it).
+				try { sessionStorage.removeItem("__jfMemberPw"); } catch (eMR2) {}
 				d.resolve();
 				return d.promise();
 			}

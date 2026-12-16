@@ -951,6 +951,16 @@ hr.foot-hr {
     font-size: 12px;
     color: #8a94a0;
 }
+.vhist-badge {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    color: #7cc4ff;
+    border: 1px solid #2b4a66;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-top: 2px;
+}
 .vhist-copy {
     flex: none;
     color: #8a94a0;
