@@ -8,7 +8,7 @@
 
 <head>
 	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-	<link rel="stylesheet" href="assets/css/core.css?v=975acdae">
+	<link rel="stylesheet" href="assets/css/core.css?v=ba85c2be">
 	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
@@ -277,7 +277,7 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=4f484b9d"></script>
+		<script src="assets/js/core.js?v=6ab798e0"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -331,15 +331,8 @@
 			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
-			// A code that still carries an unmerged purchase is one the box
-			// minted seconds ago, so the router may not have created its user
-			// yet and deserves one retry on an "invalid" reply. Park that
-			// verdict for the error path in core.js: a code the customer typed
-			// must never be resubmitted behind their back.
-			try {
-				if (getVouchValue(vc, "tempValidity") != null) { sessionStorage.setItem("__jfMintedSubmit", vc); }
-				else { sessionStorage.removeItem("__jfMintedSubmit"); }
-			} catch (e) { }
+			// No submit parking for a retry: a refused login is never
+			// resubmitted automatically (one reload, then core.js toasts).
 		mergeTempValidity(vc);
 			// The code just submitted IS this phone's voucher from now on. It used
 			// to be adopted only from the status page, so on any router whose
@@ -380,7 +373,7 @@
 			window.__voucherTouched = true;
 			try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
 			try { if (typeof clearSubmittedVoucher === "function") { clearSubmittedVoucher(); } } catch (e) { }
-			try { sessionStorage.removeItem("__jfMintedSubmit"); } catch (e) { }
+
 			document.sendin.username.value = document.login.username.value;
 			// A member session is not a voucher. Park the account name so the
 			// status page does not adopt it as this phone's voucher code (that is

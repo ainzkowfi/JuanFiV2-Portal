@@ -378,6 +378,40 @@ function sfxUnlock() {
 		document.addEventListener("keydown", firstGesture, true);
 	} catch (e) { }
 })();
+// Press feedback: mirror :active with a .pressed class from pointerdown, so
+// taps visibly register on touch webviews where :active styling can lag or
+// need a hover-capable pointer. Delegated, so buttons created later
+// (history/bank rows, toast close buttons) are covered too. The coin button
+// keeps its bespoke press state and is excluded. Cleared on pointerup/
+// cancel/blur, plus a 450ms failsafe so a lost pointerup cannot stick it.
+(function () {
+	if (typeof document === "undefined" || !document.addEventListener) { return; }
+	var SEL = '#app button, #app a.btn, #app .trial-toggle, #app .convertlink, #app .footer-social, #app .metaval-copy, .boot-retry, #voucher-toasts .jclose';
+	function pressTarget(e) {
+		try {
+			var t = e && e.target;
+			if (t && t.closest) { return t.closest(SEL); }
+		} catch (err) {}
+		return null;
+	}
+	function clearPressed() {
+		try {
+			var els = document.querySelectorAll('.pressed');
+			for (var i = 0; i < els.length; i++) { els[i].classList.remove('pressed'); }
+		} catch (e) {}
+	}
+	try {
+		document.addEventListener('pointerdown', function (e) {
+			var t = pressTarget(e);
+			if (!t || t.disabled || t.id === 'insertBtn') { return; }
+			t.classList.add('pressed');
+			setTimeout(function () { try { t.classList.remove('pressed'); } catch (err) {} }, 450);
+		}, true);
+		document.addEventListener('pointerup', clearPressed, true);
+		document.addEventListener('pointercancel', clearPressed, true);
+		window.addEventListener('blur', clearPressed);
+	} catch (e) { }
+})();
 // ponytail: the version used to be a hand-kept literal here AND in the script
 // tags AND in a vNNN string in the footer, so a partial bump stranded the
 // sounds and the footer behind the CSS. core.js is loaded from a URL that
@@ -1441,49 +1475,17 @@ function hideBoot() {
 	}, 450);
 }
 
-function __stepSecs(t0) {
-	try { return (((new Date()).getTime() - t0) / 1000).toFixed(1) + "s"; }
-	catch (e) { return ""; }
-}
-var __bootTotal = 0;
-var __bootDoneCount = 0;
-function __renderBoot() {
-	setBootText("Loading… " + __bootDoneCount + "/" + __bootTotal);
-}
-function __bootSettle(label, t0, promise, soft) {
-	__bootDoneCount++;
-	__renderBoot();
-	try {
-		var ok = (promise && typeof promise.state === "function") ? promise.state() == "resolved" : true;
-	} catch (e) {}
-}
+// The boot loader's "Loading… x/y" step counter was removed (it only ever
+// counted internal steps; the loader screen, its spinner and reveal timing
+// are unchanged, as are boot.js's failure text and the 9s "still trying"
+// failsafe, which still write to #bootText when there is something to say).
+// timedStep stays as a pass-through so its call sites keep their shape; it
+// never gated the callers' callbacks, which attach to the promise directly.
 function timedStep(label, promise, soft) {
-	var t0 = (new Date()).getTime();
-	__bootTotal++;
-	__renderBoot();
-	var settled = false;
-	function settleOnce() { if (settled) { return; } settled = true; __bootSettle(label, t0, promise, soft); }
-	if (!promise || typeof promise.always !== "function") {
-		setTimeout(settleOnce, 500);
-		return promise;
-	}
-	var elapsed0 = (new Date()).getTime() - t0;
-	var delay0 = Math.max(0, 500 - elapsed0);
-	setTimeout(function () {
-		try {
-			if (promise.state && promise.state() != "pending") { settleOnce(); return; }
-		} catch (e) {}
-		promise.always(settleOnce);
-		// Never-settling promise: settle soft after 9 s so a stuck step
-		// cannot strand the boot counter with rates never loaded.
-		setTimeout(settleOnce, 9000);
-	}, delay0);
 	return promise;
 }
 
 function boot() {
-	__bootTotal = 0;
-	__bootDoneCount = 0;
 	try { bootDone = false; } catch (e) {}
 	try {
 		if (getStorageValue("portalBuild") !== "r5") {
@@ -1744,12 +1746,12 @@ function render(state) {
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
 	// Login succeeded (status view): arm the next auto-login.
-	// __loginRetry and __resumePending are both resume bookkeeping. A SUCCESSFUL
-	// resume lands on the status branch and never reaches resumeSession() line
-	// 2268, so without this they survived the whole tab - and a stale
-	// __resumePending is the precondition detectState() uses to decide "the
-	// router just refused a resume".
-	try { if (state != "login") { clearAutoLoginTried(); removeSessionValue("__loginRetry"); removeSessionValue("__resumePending"); clearSubmittedVoucher(); } } catch (e) {}
+	// __resumePending is resume bookkeeping. A SUCCESSFUL resume lands on
+	// the status branch and never reaches the resumeSession() cleanup, so
+	// without this it survived the whole tab - and a stale __resumePending
+	// is the precondition detectState() uses to decide "the router just
+	// refused a resume".
+	try { if (state != "login") { clearAutoLoginTried(); removeSessionValue("__resumePending"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
 		return;
 	}
@@ -2903,32 +2905,12 @@ function resumeSession() {
 				d.resolve();
 				return d.promise();
 			}
-			// The box writes the new user to the router over telnet and
-			// never reads the reply, so a code it just minted can be
-			// rejected for a second or two. Retry once before believing it --
-			// but ONLY for such a code. A code the customer typed was retried
-			// too, which reloaded the page and submitted the same wrong code a
-			// second time, for a typo that retrying can never fix.
-			try {
-				var retried = getSessionValue("__loginRetry");
-				var minted = "";
-				try { minted = String(getSessionValue("__jfMintedSubmit") || ""); } catch (eM) {}
-				if (voucher && retried !== "1" && minted != "" && minted == voucher) {
-					setSessionValue("__loginRetry", "1");
-					removeSessionValue("__jfMintedSubmit");
-					// ponytail: this called val(voucher), which is defined nowhere in
-					// the repo. The ReferenceError was swallowed and the retry ran off
-					// the setTimeout below regardless, so it never did anything.
-					$.toast({ title: 'Checking your code', content: "One moment while the Wi-Fi confirms your code", type: 'info', delay: 4000 });
-					setTimeout(function () {
-						try { clearAutoLoginTried(); } catch (e) { }
-						try { doLogin(); } catch (e) { }
-					}, 1500);
-					d.resolve();
-					return d.promise();
-				}
-				removeSessionValue("__loginRetry");
-			} catch (e) { }
+			// No automatic retry/resubmit here: a wrong code gets exactly one
+			// page reload (the router's error response) and then the invalid
+			// toast below. The old minted-code retry showed a "Checking your
+			// code" toast and submitted a second time, so every wrong code
+			// visibly reloaded twice. (Freshly bought codes are covered by
+			// the purchase flow's own delay before auto-login, not a retry.)
 			// invalid-username is RouterOS's own "this username/password pair is
 			// wrong", so this is the one branch that may call the code invalid and
 			// drop it. Everywhere else an unrecognised string is treated as "we do
