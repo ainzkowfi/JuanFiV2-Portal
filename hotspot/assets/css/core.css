@@ -538,34 +538,14 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     display: block;
     margin-bottom: 2px;
 }
-/* Coin-loss warning shown while an insert is live. The browser's unload
-   dialog cannot carry custom text, so the warning lives on the page. */
-.coinlive {
-    margin: 10px 0 12px;
-    padding: 7px 9px;
-    border: 1px solid #6b5320;
-    border-radius: 8px;
-    background: rgba(240, 198, 116, .09);
-    color: #f0c674;
-    font-size: .82rem;
-    line-height: 1.35;
-    text-align: center;
-}
+/* The boxed coin-loss hint that used to sit here was removed from the coin
+   modal. Nothing references .coinlive any more. */
 /* One line that always states the coin step. Toasts carried this and they
    vanish in 2-4s, which left the panel silent at arm's length from a machine. */
 .coinstage {
     margin: 8px 0 0;
     color: #cfd4da;
     font-size: .88rem;
-    line-height: 1.35;
-    text-align: center;
-}
-/* Coins already counted that a reload would forfeit. Amber, like the other
-   warning copy, and it only appears once the count is above zero. */
-.coinlive {
-    margin: 8px 0 0;
-    color: #f0c674;
-    font-size: .84rem;
     line-height: 1.35;
     text-align: center;
 }

@@ -261,6 +261,15 @@ function cancelAutoLogin() {
 function autoLoginAllowed() {
 	try { if (window.__voucherTouched) { return false; } } catch (e) {}
 	try { if (typeof insertingCoin !== "undefined" && insertingCoin) { return false; } } catch (e2) {}
+	// Typing in the MEMBER form counts as taking the field too. Typing a
+	// username + password takes longer than the auto-login dwell, so without
+	// this check the voucher auto-connect fired mid-typing and the customer
+	// was logged in with the voucher code, never submitting their account.
+	try {
+		var mu = document.getElementById("memberUsername");
+		var mp = document.getElementById("memberPassword");
+		if ((mu && (document.activeElement === mu || mu.value)) || (mp && (document.activeElement === mp || mp.value))) { return false; }
+	} catch (e3) {}
 	return true;
 }
 function drainAutoLogin() {
@@ -2239,22 +2248,14 @@ function paintCoinStage() {
 	try { el.textContent = txt; el.style.display = txt ? "" : "none"; } catch (e) {}
 }
 
-function paintCoinLiveNote() {
-	var el = document.getElementById("coinLiveNote");
-	if (!el) { return; }
-	if (!window.__coinInsertLive) { el.style.display = "none"; return; }
-	var cur = "";
-	try { cur = (typeof currencySym !== "undefined" && currencySym) ? currencySym : ""; } catch (e) {}
-	var coins = 0;
-	try { coins = parseInt(totalCoinReceived, 10) || 0; } catch (e) {}
-	// ponytail: only warn once coins are actually at risk. Before the first
-	// coin lands there is nothing to lose, so the note stays hidden.
-	if (coins <= 0) { el.style.display = "none"; return; }
-	el.textContent = cur + coins + " inserted. Leaving this page now loses it.";
-	el.style.display = "";
-}
+// The boxed "₱N inserted. Leaving this page now loses it." hint
+// (#coinLiveNote) was removed from the coin modal. The unload guard still
+// protects a live insert; this stays as a no-op so the existing callers do
+// not need churn.
+function paintCoinLiveNote() { }
 
 function showCoinPanel() {
+	clearCoinErr();
 	var slot = (STATE == "status") ? "#coinSlot-status" : "#coinSlot-login";
 	var panel = document.getElementById("coinPanel");
 	var dest = document.querySelector(slot);
@@ -2397,6 +2398,7 @@ function cancelCoinForfeit() {
 }
 
 function setPortalState(s) {
+	clearCoinErr();
 	STATE = s;
 	$("#coinPanel").attr("style", "display: none");
 	$("#insertBtn").attr("style", "");
@@ -2618,6 +2620,27 @@ function resumeSession() {
 			// code they still have in their hand.
 			$.toast({ title: 'Expired', content: (spentVoucher ? ("Your " + spentVoucher + " time has all been used") : "This code has used up all its time"), type: 'error', delay: 5000 });
 		} else if (em.indexOf("invalid username or password") !== -1 || em.indexOf("invalid-username") !== -1 || em.indexOf("wrong password") !== -1) {
+			// A failed MEMBER login lands here too, with the account name parked
+			// by doLoginMember(). That is not a bad voucher: do not wipe the
+			// stored code, do not blame a code, and put the account name back
+			// in the (re-opened) member form so it can be retried.
+			var memberAttempt = "";
+			try { memberAttempt = memberLoginName(); } catch (eMA) {}
+			if (memberAttempt) {
+				$.toast({ title: 'Login failed', content: "Invalid username or password. Please check your account details and try again", type: 'error', delay: 6000 });
+				try {
+					var mb = document.getElementById("memberSectionBody");
+					if (mb) { mb.style.display = "block"; }
+					var mhead = document.getElementById("memberSectionBodyHead");
+					if (mhead) { mhead.setAttribute("aria-expanded", "true"); }
+					var mu = document.getElementById("memberUsername");
+					if (mu) { mu.value = memberAttempt; }
+					var mpw = document.getElementById("memberPassword");
+					if (mpw && mpw.focus) { mpw.focus(); }
+				} catch (eMR) {}
+				d.resolve();
+				return d.promise();
+			}
 			// The box writes the new user to the router over telnet and
 			// never reads the reply, so a code it just minted can be
 			// rejected for a second or two. Retry once before believing it --
@@ -2777,7 +2800,10 @@ function resumeSession() {
 				prefillVoucherBox(voucher);
 			}
 				try { markAutoLoginTried(); } catch (e) {}
-				queueAutoLogin(function () { $("#connectBtn").click(); });
+				// The customer may have taken the voucher box OR the member
+				// form while this fetch was in flight. autoLoginAllowed()
+				// covers both, so never queue over their input.
+				if (autoLoginAllowed()) { queueAutoLogin(function () { $("#connectBtn").click(); }); }
 			})
 			.always(function () { d.resolve(); });
 	} else {
@@ -3021,6 +3047,7 @@ function insertBtnAction() {
 	window.__coinInsertLive = true;
 	paintCoinLiveNote();
 	coinToastKey = null;
+	clearCoinErr();
 	// A coin insert is the customer buying a code: the box now holds THAT
 	// voucher, so no auto-connect may substitute an older one.
 	window.__voucherTouched = true;
@@ -3357,6 +3384,7 @@ function checkCoin() {
 		success: function (data) {
 			checkCoinFailStreak = 0;
 			if (data.status == "true") {
+			clearCoinErr();
 			totalCoinReceived = (isFinite(parseInt(data.totalCoin, 10)) ? parseInt(data.totalCoin, 10) : 0);
 			paintCoinLiveNote();
 			paintCoinTotal(data.totalCoin);
@@ -3483,6 +3511,7 @@ function checkCoin() {
 }
 
 function closeCoinModal() {
+	clearCoinErr();
 	document.body.classList.remove("coin-live");
 	window.__coinInsertLive = false;
 	paintCoinLiveNote();
@@ -3593,6 +3622,17 @@ function pause() {
 	} catch (e) { goLogin(); }
 }
 
+// #coinErr is written by notifyCoinSlotError/notifyConvertFail but was never
+// cleared anywhere, so the last failure stayed visible inside the NEXT
+// insert modal. Every fresh insert, panel open/close and state change
+// clears it; a live error is re-shown by the notify calls themselves.
+function clearCoinErr() {
+	try {
+		var el = document.getElementById("coinErr");
+		if (el) { el.textContent = ""; el.style.display = "none"; }
+	} catch (e) {}
+}
+
 function notifyCoinSlotError(errorCode) {
 	// The error sound now rides along in the $.toast wrapper below.
 	var coinMsg = errorCodeMap[errorCode] || ('Request failed (' + errorCode + '), please try again');
@@ -3645,6 +3685,7 @@ function convertVoucherAction() {
 			errCode = String((d && d.errorCode) || "");
 		} catch (e) {}
 		if (ok) {
+			clearCoinErr();
 			try { $("#convertVoucherCode").val(""); } catch (e) {}
 			if (window.__convertBankVc) { try { removeFromVoucherBank(window.__convertBankVc); } catch (e) {} window.__convertBankVc = null; }
 			try { $.toast({ title: "Code added", content: "That code's time is now on your session", type: "success", delay: 3500 }); } catch (e) {}

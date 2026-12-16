@@ -7,9 +7,9 @@
 <html lang="en">
 
 <head>
-	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-	<link rel="stylesheet" href="assets/css/core.css?v=7a663e81">
-	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
+	<link rel="stylesheet" href="assets/css/base.css?v=5539b367">
+	<link rel="stylesheet" href="assets/css/core.css?v=3779e0e0">
+	<link rel="stylesheet" href="assets/css/portal.css?v=b53fc700">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -19,7 +19,7 @@
 	<meta name="mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-	<script src="assets/js/md5.js?v=dfee057d"></script>
+	<script src="assets/js/md5.js?v=becb5052"></script>
 	<script>
 		// Shared globals: router shells set these BEFORE this file loads;
 		// standalone (preview) falls back to the samples below.
@@ -65,6 +65,30 @@
 			});
 			vi.addEventListener("focus", touched);
 			vi.addEventListener("input", touched);
+		})();
+		// Same guard for the member form: opening it or typing account
+		// credentials means the customer is NOT taking the stored voucher, so
+		// the pending voucher auto-connect must never fire underneath them.
+		// Without this, resumeSession()'s auto-login submitted the voucher
+		// about 2s after boot -- mid-typing -- and the customer ended up
+		// logged in with the voucher code instead of their account.
+		(function () {
+			function touched() {
+				window.__voucherTouched = true;
+				try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
+			}
+			["memberUsername", "memberPassword"].forEach(function (id) {
+				var el = document.getElementById(id);
+				if (!el || el.__touchedBound) { return; }
+				el.__touchedBound = true;
+				el.addEventListener("focus", touched);
+				el.addEventListener("input", touched);
+			});
+			var head = document.getElementById("memberSectionBodyHead");
+			if (head && !head.__touchedBound) {
+				head.__touchedBound = true;
+				head.addEventListener("click", touched);
+			}
 		})();
 	</script>
 
@@ -210,7 +234,6 @@
 			<span id="progressLabel" aria-hidden="true">Waiting for coins</span>
 		</div>
 		<p id="coinStage" class="coinstage" role="status" style="display: none;"></p>
-		<p id="coinLiveNote" class="coinlive" role="status" style="display: none;"></p>
 
 		<div id="coinErr" role="alert" tabindex="-1" style="display: none; text-align: center; color: #f0aaaa; font-weight: bold; margin-top: 8px;"></div>
 		<div class="coinbtns">
@@ -253,8 +276,8 @@
 		</form>
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
-		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/core.js?v=50b282f4"></script>
+		<script src="assets/js/jquery.min.js?v=9c1398f0"></script>
+		<script src="assets/js/core.js?v=dc48d68b"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -349,6 +372,14 @@
 			// Wired via onsubmit on the member form above.
 			function doLoginMember() {
 			try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
+			// A member submit is the customer choosing account login over the
+			// stored voucher: cancel any pending voucher auto-connect, and
+			// drop a stale parked voucher submit so a failed member login does
+			// not come back with the old code restored into the voucher box.
+			window.__voucherTouched = true;
+			try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
+			try { if (typeof clearSubmittedVoucher === "function") { clearSubmittedVoucher(); } } catch (e) { }
+			try { sessionStorage.removeItem("__jfMintedSubmit"); } catch (e) { }
 			document.sendin.username.value = document.login.username.value;
 			// A member session is not a voucher. Park the account name so the
 			// status page does not adopt it as this phone's voucher code (that is
