@@ -107,6 +107,36 @@ function stamp() {
   console.log("stamped ?v= tokens from file hashes");
 }
 
+// Gates: refuse to stamp/upload a broken file set. A syntax error in one of the
+// portal scripts or an unparseable settings file used to ship silently and
+// only surface as a dead portal on the router.
+function gates() {
+  const js = walk(PORTAL, ".js").filter(function (f) { return f.indexOf("jquery") < 0; });
+  let bad = false;
+  js.forEach(function (f) {
+    const r = spawnSync(process.execPath, ["--check", f], { encoding: "utf8" });
+    if (r.status !== 0) {
+      bad = true;
+      console.error("syntax error: " + path.relative(ROOT, f) + "\n" + String(r.stderr || ""));
+    }
+  });
+  ["settings.json", "settings.local.json", "settings.example.json"].forEach(function (n) {
+    const p = path.join(PORTAL, n);
+    if (!fs.existsSync(p)) { return; }
+    try {
+      JSON.parse(fs.readFileSync(p, "utf8").replace(/^\uFEFF/, ""));
+    } catch (e) {
+      bad = true;
+      console.error("invalid JSON: hotspot/" + n + " -- " + e.message);
+    }
+  });
+  if (bad) {
+    console.error("deploy aborted: fix the files above first");
+    process.exit(1);
+  }
+}
+
+gates();
 stamp();
 
 if (stampOnly) {
@@ -121,8 +151,11 @@ if (dryRun) {
 // RouterOS' SSH server has no SFTP subsystem, so modern OpenSSH needs -O to
 // use the legacy scp protocol. Older clients reject the flag; retry without it.
 function upload(legacy) {
+  // Local-only files never go to the router: session data, the gitignored
+  // override, and the documentation copies of the settings shape.
+  const skip = ["data", "settings.local.json", "settings.example.json", "settings.schema.json"];
   const files = fs.readdirSync(PORTAL).filter(function (n) {
-    return n !== "data";
+    return skip.indexOf(n) < 0;
   });
   const argv = (legacy ? ["-O"] : []).concat(["-r"], files, [target + ":" + remoteDir + "/"]);
   console.log("scp " + argv.join(" "));

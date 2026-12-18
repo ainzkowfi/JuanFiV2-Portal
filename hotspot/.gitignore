@@ -1,0 +1,3 @@
+# Per-installation overrides (vendo IPs, social links...). Copy
+# settings.example.json here, edit, deploy. Never committed.
+settings.local.json

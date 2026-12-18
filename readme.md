@@ -19,12 +19,19 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/` | Everything that goes into the MikroTik hotspot HTML folder |
 | `hotspot/*.html` | Hotspot portal pages served by MikroTik |
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
+| `hotspot/settings.example.json` | Template to copy to a gitignored `settings.local.json` for per-installation overrides |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
+| `hotspot/assets/js/pure.js` | Parsing/validation helpers with no browser dependencies (unit tested) |
+| `hotspot/assets/js/rates.js` | Rates table, cache and loader |
+| `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
 | `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack, vendo reachability and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
-| `tools/deploy.js` | Stamps `?v=` cache tokens and uploads `hotspot/` to a router |
+| `mock-router/test.js` | HTTP-level regression suite against the mock hotspot |
+| `mock-router/unit-test.js` | Unit tests for `hotspot/assets/js/pure.js` |
+| `mock-router/e2e.js` | Browser end-to-end suite (headless Edge/Chrome over DevTools, no npm deps) |
+| `tools/deploy.js` | Checks the file set, stamps `?v=` cache tokens and uploads `hotspot/` to a router |
 
 ## Quick Setup
 
@@ -54,7 +61,35 @@ node tools/deploy.js admin@192.168.88.1 --dry-run     # show the scp command
 
 Commit the new tokens afterwards so the repo matches what the router serves.
 
+Before stamping, the script gates the file set: every portal script must pass
+`node --check` and every settings JSON must parse, or the deploy aborts. It
+also never uploads `data/`, `settings.local.json`, `settings.example.json` or
+`settings.schema.json`.
+
+### Local settings overrides
+
+`settings.json` is the deployed config, shared by every installation. For
+per-installation values (vendo IPs, social links), copy
+`settings.example.json` to `settings.local.json` in `hotspot/`, edit it, and
+deploy: the portal reads `settings.local.json` first and falls back to
+`settings.json`. The local file is gitignored, so two operators' values never
+collide in the repo.
+
 > ⚠️ Make sure your MikroTik user has full admin access for JuanFi e-loading to work properly.
+
+## Testing
+
+```bash
+node mock-router/test.js        # HTTP-level regression (login, session files, coin flow…)
+node mock-router/unit-test.js   # unit tests for the pure helpers
+node mock-router/e2e.js         # browser end-to-end (needs Edge or Chrome; set CHROME_PATH if not found)
+```
+
+The e2e suite drives a headless browser over the DevTools protocol using
+Node's built-in WebSocket (Node 22+), so there is nothing to `npm install`.
+It covers boot reveal vs rates paint, the rates cache, the single-reload
+wrong-code path, member typing not being hijacked by the voucher auto-login,
+button press feedback, the diagnostics sheet and the unified history view.
 
 ## Session files
 
@@ -106,9 +141,26 @@ stopped; a later reload puts the code back without repeating the toast.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:
-the voucher box, the voucher history and the stored active voucher only ever
-hold codes the vendo generated, and a member who logs out does not come back to
-their username sitting in the voucher field.
+the voucher box and the stored active voucher only ever hold codes the vendo
+generated, and a member who logs out does not come back to their username
+sitting in the voucher field.
+
+Login history is one list for both: successful member logins are recorded as
+tagged entries (with a MEMBER badge) and tapping one fills the member form
+instead of the voucher box. Member passwords are saved only when the customer
+ticks **Remember member passwords** in the history view (off by default;
+turning it off scrubs the saved ones), and they live on this device only,
+under the same 90-day prune as voucher codes. The history view also holds the
+saved-codes list (pin a code with **Save**) -- it replaces the old separate
+voucher-bank overlay.
+
+Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
+vendo, but the cached table paints instantly, and the screen only repaints
+when the fetched rates actually changed.
+
+Support diagnostics: tap the footer version/copyright three times to see
+boot timings, the last rates result, site-id scope, session facts and the last
+error, with a COPY button.
 
 ## The vendo and the login page
 

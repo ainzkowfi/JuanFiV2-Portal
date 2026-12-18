@@ -555,6 +555,16 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     min-height: 36px;
     font-size: 13px;
 }
+.rates-best {
+    font-size: 10px;
+    font-weight: 700;
+    color: #0c2b16;
+    background: #4cd137;
+    border-radius: 4px;
+    padding: 1px 5px;
+    margin-left: 4px;
+    white-space: nowrap;
+}
 /* M1: coin-panel action targets, fat-finger safe. */
 .coinbtns {
     display: flex;
@@ -748,6 +758,16 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     70% { opacity: 0; }
     100% { transform: scale(1.45); opacity: 0; }
 }
+/* Vendo proven unreachable by the last rates fetch: dim the coin and park
+   its ripples so INSERT COIN does not invite a tap that can only fail.
+   Cleared by the next successful rates response (see paintCoinHealth). */
+#insertBtn.vendo-down {
+    filter: grayscale(.55) brightness(.75);
+}
+#insertBtn.vendo-down, #insertBtn.vendo-down::after {
+    animation-play-state: paused;
+}
+#insertBtn.vendo-down::after { opacity: 0; }
 #insertBtn .coin-peso {
     font-size: 32px;
     line-height: 1;
@@ -1003,6 +1023,65 @@ hr.foot-hr {
 .vhist-sub {
     font-size: 12px;
     color: #8a94a0;
+}
+/* Support diagnostics sheet (footer triple-tap). */
+.diagbody {
+    background: #232a31;
+    border: 1px solid #485460;
+    border-radius: 12px;
+    padding: 12px;
+    margin: 0 0 10px;
+    color: #cfd6de;
+    font-size: 12px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 60vh;
+    overflow: auto;
+}
+/* Unified history: section headers, per-row pin button, remember-pw toggle. */
+.vhist-sect {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: #8a94a0;
+    margin: 10px 2px 4px;
+}
+.vhist-wrap {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+}
+.vhist-wrap .vhist-row { flex: 1 1 auto; min-width: 0; }
+.vhist-save {
+    flex: none;
+    min-width: 64px;
+    padding: 0 10px;
+    border: 1px solid #485460;
+    border-radius: 8px;
+    background: #232a31;
+    color: #cfd6de;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 120ms cubic-bezier(.22, 1, .36, 1), background-color .15s ease;
+}
+.vhist-save:active { transform: scale(.94); background: #333d48; }
+.vhist-remember {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 2px 10px;
+    font-size: 12px;
+    color: #9aa5b1;
+    cursor: pointer;
+}
+.vhist-remember input {
+    width: 18px;
+    height: 18px;
+    accent-color: #4cd137;
+    flex: none;
 }
 .vhist-badge {
     font-size: 9px;

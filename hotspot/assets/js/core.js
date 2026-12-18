@@ -97,53 +97,19 @@ function loadSettings() {
 			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
 		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
 	}
-	// Same two attempts the sync version made: absolute path first, so it
-	// works whatever the router html-directory is, then relative.
-	tryOne("/settings.json", function () { tryOne("settings.json", null); });
+	// Absolute path first, so it works whatever the router html-directory
+	// is, then relative. settings.local.json (gitignored, from
+	// settings.example.json) is per-installation overrides and wins over the
+	// committed settings.json when the operator deploys one.
+	tryOne("/settings.local.json", function () {
+		tryOne("/settings.json", function () {
+			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
+		});
+	});
 	return d.promise();
 }
 
-// settings.json shape check. A wrong-typed key used to be dropped in
-// silence below, which is indistinguishable from a portal ignoring the file:
-// "isMultiVendo": "true" (string) simply did nothing, and a vendo entry with no
-// address surfaced only as a picker that would not connect. Returns readable
-// problems; the values that are usable are still applied, and
-// reportSettingsError() shows the first one.
-function validateSettings(obj) {
-	var p = [];
-	if (!obj || typeof obj !== "object" || obj instanceof Array) { return ["settings.json must be a JSON object"]; }
-	function wantBool(k) { if (k in obj && typeof obj[k] !== "boolean") { p.push(k + " must be true or false"); } }
-	function wantStr(k) { if (k in obj && typeof obj[k] !== "string") { p.push(k + " must be a string"); } }
-	wantBool("isMultiVendo"); wantBool("showMemberSection"); wantBool("showTrialLogin");
-	wantBool("trialNoExtend"); wantBool("macAsVoucherCode"); wantBool("showConvertVoucher");
-	wantStr("brandHeaderHtml"); wantStr("footerSocialUrl"); wantStr("footerSocialLabel");
-	wantStr("footerSocialIcon"); wantStr("currency"); wantStr("vendorIpAddress");
-	if ("multiVendoOption" in obj && [0, 1, 2].indexOf(obj.multiVendoOption) === -1) {
-		p.push("multiVendoOption must be 0, 1 or 2");
-	}
-	if ("multiVendoAddresses" in obj) {
-		if (!(obj.multiVendoAddresses instanceof Array)) {
-			p.push("multiVendoAddresses must be an array");
-		} else {
-			obj.multiVendoAddresses.forEach(function (v, i) {
-				var at = "multiVendoAddresses[" + i + "]";
-				if (!v || typeof v !== "object" || v instanceof Array) { p.push(at + " must be an object"); return; }
-				if (typeof v.vendoIp !== "string" || !v.vendoIp) { p.push(at + ".vendoIp is required"); }
-				if (obj.multiVendoOption === 1 && (typeof v.hotspotAddress !== "string" || !v.hotspotAddress)) {
-					p.push(at + ".hotspotAddress is required when multiVendoOption is 1");
-				}
-				if (obj.multiVendoOption === 2 && (typeof v.interfaceName !== "string" || !v.interfaceName)) {
-					p.push(at + ".interfaceName is required when multiVendoOption is 2");
-				}
-			});
-		}
-	}
-	if (obj.isMultiVendo === true && (!(obj.multiVendoAddresses instanceof Array) || !obj.multiVendoAddresses.length)) {
-		p.push("isMultiVendo is true but multiVendoAddresses is empty");
-	}
-	if (typeof obj.currency === "string" && obj.currency === "") { p.push("currency must not be empty"); }
-	return p;
-}
+// validateSettings() lives in pure.js (loaded before this file).
 
 function applySettings(text) {
 	try {
@@ -289,7 +255,10 @@ function drainAutoLogin() {
 var siteIdSuffix = "";
 
 function sfxVibrate(pattern) {
-	try { if (navigator.vibrate) { navigator.vibrate(pattern); } } catch (e) { }
+	try {
+		if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { return; }
+		if (navigator.vibrate) { navigator.vibrate(pattern); }
+	} catch (e) { }
 }
 // iOS Safari only lets audio through when play() runs inside a real tap.
 // Every sound here fires from an XHR callback (topUp success, coin poll,
@@ -505,6 +474,7 @@ function sfxStopLoop() {
 		// need its own copy.
 		if (o.type === "error") {
 			try { sfxPlayFile("error", snd("assets/sounds/error.mp3"), false, null); } catch (e) {}
+			try { sfxVibrate([70, 40, 70]); } catch (e) {}
 		}
 		var box = document.getElementById("voucher-toasts");
 		if (!box) {
@@ -732,7 +702,13 @@ function siteScopeReady() { try { return typeof siteIdSuffix !== 'undefined' && 
 // back to the site-id-only bucket, which is no worse than before this
 // segmentation existed.
 var __histBlocked = false;
-function histBlocked() { return !!__histBlocked || !siteScopeReady(); }
+// Set only when the site-id fetch definitively failed/unreadable: history
+// then fails soft into the shared "ERROR SITE ID" bucket (scopedKey's
+// no-suffix fallback) instead of being blocked until the operator publishes
+// the file. While the fetch is merely in flight, histBlocked stays true and
+// entries queue (see recordHistoryEntry).
+var __siteIdFallback = false;
+function histBlocked() { if (__siteIdFallback) { return false; } return !!__histBlocked || !siteScopeReady(); }
 function flushPendingHistory() {
 	var q = __pendingHistPush; __pendingHistPush = [];
 	for (var i = 0; i < q.length; i++) {
@@ -807,6 +783,28 @@ function pushVoucherHistory(vc) {
 	try { m = String(window.mac || "").toUpperCase(); } catch (e2) {}
 	recordHistoryEntry({ v: vc, t: Date.now(), m: m });
 }
+// Member passwords are saved only when the customer opts in (history view
+// toggle, default off): entries then hold the username only. Turning the
+// opt-in off scrubs passwords already saved. Stored values live in this
+// device's venue-scoped history under the same 90-day prune as codes.
+function rememberMemberPw() {
+	try { return getStorageValue('rememberMemberPw') === '1'; } catch (e) { return false; }
+}
+function scrubMemberPasswords() {
+	if (histBlocked()) { return; }
+	try {
+		var h = getVoucherHistory();
+		var changed = false;
+		for (var i = 0; i < h.length; i++) {
+			if (h[i] && h[i].member && h[i].pw) { h[i].pw = ""; changed = true; }
+		}
+		if (changed) { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h)); }
+	} catch (e) {}
+}
+function setRememberMemberPw(on) {
+	try { setStorageValue('rememberMemberPw', on ? '1' : '0'); } catch (e) {}
+	if (!on) { scrubMemberPasswords(); }
+}
 // Member logins are recorded only from a successful status render (see
 // render()), with the password parked at submit time in portal.html. When
 // this session supplied no password (e.g. a fresh tab recognized the member
@@ -815,7 +813,8 @@ function pushMemberHistory(name, pw) {
 	name = String(name || "").trim();
 	if (!name) { return; }
 	pw = (pw == null) ? "" : String(pw);
-	if (!pw) {
+	if (!rememberMemberPw()) { pw = ""; }
+	if (!pw && rememberMemberPw()) {
 		try {
 			var h = getVoucherHistory();
 			for (var i = 0; i < h.length; i++) {
@@ -889,8 +888,24 @@ function paintVoucherHistory() {
 	if (!box) { return; }
 	if (histBlocked()) { box.textContent = "Login history is unavailable on this network."; return; }
 	var h = getVoucherHistory();
+	var bank = [];
+	try { bank = getVoucherBank(); } catch (e) {}
 	box.innerHTML = "";
-	if (!h.length) { box.textContent = "No saved logins yet."; return; }
+	if (!h.length && !bank.length) { box.textContent = "No saved logins yet."; return; }
+	// Saved (banked) codes first: these are pinned beyond the history prune.
+	if (bank.length) {
+		var bh = document.createElement('div');
+		bh.className = 'vhist-sect';
+		bh.textContent = 'Saved codes';
+		box.appendChild(bh);
+		bank.forEach(function (e) {
+			box.appendChild(bankCodeRow(e, function () { useBankVoucher(e.v); }));
+		});
+		var rh = document.createElement('div');
+		rh.className = 'vhist-sect';
+		rh.textContent = 'Recent';
+		box.appendChild(rh);
+	}
 	h.forEach(function (e) {
 		var r = document.createElement('button');
 		r.type = 'button';
@@ -927,11 +942,38 @@ function paintVoucherHistory() {
 			if (e.member) { useHistoryMember(e); }
 			else { useHistoryVoucher(e.v); }
 		});
-		box.appendChild(r);
+		var wrap = document.createElement('div');
+		wrap.className = 'vhist-wrap';
+		wrap.appendChild(r);
+		// Voucher rows can be pinned into Saved (the bank). Member rows have
+		// no pin: the bank holds voucher codes only.
+		if (!e.member) {
+			var saved = false;
+			try { saved = bankHas(e.v); } catch (err) {}
+			var sv = document.createElement('button');
+			sv.type = 'button';
+			sv.className = 'vhist-save';
+			sv.textContent = saved ? 'Saved' : 'Save';
+			sv.setAttribute('aria-label', (saved ? 'Remove ' : 'Save ') + e.v + (saved ? ' from' : ' to') + ' saved codes');
+			sv.addEventListener('click', function (ev) {
+				try { ev.stopPropagation(); } catch (ex) {}
+				try {
+					if (bankHas(e.v)) { removeFromVoucherBank(e.v); }
+					else { addToVoucherBank(e.v); }
+				} catch (ex) {}
+				try { paintVoucherHistory(); } catch (ex) {}
+			});
+			wrap.appendChild(sv);
+		}
+		box.appendChild(wrap);
 	});
 }
 function showHistoryView() {
 	try { window.__histOpener = document.activeElement; } catch (e) {}
+	try {
+		var rp = document.getElementById('rememberPwToggle');
+		if (rp) { rp.checked = rememberMemberPw(); }
+	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
 	try { document.getElementById('view-history').style.display = "block"; } catch (e) {}
 	window.__histOpen = true;
@@ -942,6 +984,83 @@ function closeHistoryView() {
 	window.__histOpen = false;
 	try { if (window.__histOpener && document.contains(window.__histOpener)) { window.__histOpener.focus(); } window.__histOpener = null; } catch (e) {}
 }
+// Support diagnostics: reachable by tapping the footer copyright/version 3x
+// within 2.5s (no query param needed on a customer's phone). Everything shown
+// is already in memory or storage -- nothing new is fetched.
+var __diag = { t0: Date.now(), settingsMs: null, detectMs: null, bootTotalMs: null, rates: null, siteId: null, lastErr: null };
+var __diagTaps = [];
+function openDiag() {
+	try { paintDiag(); } catch (e) {}
+	try { document.getElementById('view-diag').style.display = "block"; } catch (e) {}
+	window.__diagOpen = true;
+	try { document.getElementById('diagBack').focus(); } catch (e) {}
+}
+function closeDiag() {
+	try { document.getElementById('view-diag').style.display = "none"; } catch (e) {}
+	window.__diagOpen = false;
+}
+function diagLines() {
+	var L = [];
+	function add(k, v) { L.push(k + ': ' + v); }
+	add('Build', SOUND_V);
+	add('URL', location.href);
+	add('State', STATE);
+	add('Boot total', __diag.bootTotalMs == null ? '-' : __diag.bootTotalMs + 'ms');
+	add('  settings', __diag.settingsMs == null ? '-' : __diag.settingsMs + 'ms');
+	add('  detect', __diag.detectMs == null ? '-' : __diag.detectMs + 'ms');
+	var r = __diag.rates;
+	add('Rates', r ? (r.result + ' ' + r.ms + 'ms host=' + r.host + (r.cached ? ' (cached shown)' : '')) : 'not fetched yet');
+	add('Vendo', (typeof __vendoHealthy !== 'undefined' && __vendoHealthy ? 'reachable' : 'unreachable (last rates fetch)'));
+	add('Site ID', siteIdSuffix ? siteIdSuffix + (__siteIdFallback ? ' (device-local fallback)' : '') : (__siteIdFallback ? 'missing - device-local fallback' : 'not loaded'));
+	add('Voucher', voucher || '-');
+	add('Member', window.__memberName || '-');
+	add('Paused', getPausedFlag() == "1" ? 'yes' : 'no');
+	add('Last error', __diag.lastErr || '-');
+	try {
+		var h = getVoucherHistory();
+		add('History', h.length + ' entries, ' + getVoucherBank().length + ' saved');
+	} catch (e) { add('History', 'unreadable'); }
+	try {
+		var n = 0;
+		if (typeof localStorage !== 'undefined' && localStorage) { n = localStorage.length; }
+		add('Storage', 'localStorage ' + n + ' keys');
+	} catch (e2) { add('Storage', 'localStorage unavailable'); }
+	add('UA', navigator.userAgent);
+	return L;
+}
+function paintDiag() {
+	try { document.getElementById('diagBody').textContent = diagLines().join('\n'); } catch (e) {}
+}
+function copyDiag() {
+	var txt = '';
+	try { txt = diagLines().join('\n'); } catch (e) {}
+	try {
+		if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); }
+		else { var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); }
+		$.toast({ title: 'Copied', content: 'Diagnostics copied to clipboard', type: 'success', delay: 2500 });
+	} catch (e) {}
+}
+(function () {
+	// Triple-tap on the footer meta (version/copyright/site tag) opens the sheet.
+	function bump() {
+		var now = Date.now();
+		__diagTaps.push(now);
+		__diagTaps = __diagTaps.filter(function (t) { return now - t < 2500; });
+		if (__diagTaps.length >= 3) { __diagTaps = []; try { openDiag(); } catch (e) {} }
+	}
+	function bind(id) {
+		try {
+			var el = document.getElementById(id);
+			if (el) { el.addEventListener('click', bump); }
+		} catch (e) {}
+	}
+	bind('portalVer'); bind('footCopy'); bind('siteTag');
+	try {
+		document.addEventListener('keydown', function (ev) {
+			if ((ev.key === 'Escape' || ev.keyCode === 27) && window.__diagOpen) { try { closeDiag(); } catch (e) {} }
+		});
+	} catch (e) {}
+})();
 // Voucher bank: saved codes clients want quick recall for. No router verify;
 // adding a code must never log the device in or touch the current session.
 var VOUCH_BANK_MAX = 50;
@@ -960,6 +1079,7 @@ function addToVoucherBank(vc) {
 	try { setStorageValue(scopedKey('voucherBank'), JSON.stringify(b.slice(0, VOUCH_BANK_MAX))); } catch (e) {}
 	try { paintVoucherBank(); } catch (e) {}
 	try { paintConvertBank(); } catch (e) {}
+	try { paintVoucherHistory(); } catch (e) {}
 	try { $.toast({ title: 'Saved', content: "Voucher added to bank", type: 'success', delay: 2500 }); } catch (e) {}
 	return true;
 }
@@ -972,6 +1092,7 @@ function removeFromVoucherBank(vc) {
 	try { setStorageValue(scopedKey('voucherBank'), JSON.stringify(out)); } catch (e) {}
 	try { paintVoucherBank(); } catch (e) {}
 	try { paintConvertBank(); } catch (e) {}
+	try { paintVoucherHistory(); } catch (e) {}
 	return out.length !== b.length;
 }
 function saveVoucherToBank() {
@@ -979,7 +1100,9 @@ function saveVoucherToBank() {
 	try { vc = String(document.getElementById('bankVoucherInput').value || "").trim(); } catch (e) {}
 	if (!vc) { try { vc = String($("#voucherInput").val() || "").trim(); } catch (e) {} }
 	if (!vc && typeof getActiveVoucher === 'function') { try { vc = getActiveVoucher(); } catch (e) {} }
-	if (vc) { addToVoucherBank(vc); }
+	if (vc && addToVoucherBank(vc)) {
+		try { document.getElementById('bankVoucherInput').value = ""; } catch (e) {}
+	}
 }
 function useBankVoucher(vc) {
 	vc = String(vc || "");
@@ -989,6 +1112,7 @@ function useBankVoucher(vc) {
 	try { cancelAutoLogin(); } catch (e) {}
 	try { $("#voucherInput").val(vc); } catch (e) {}
 	try { closeBankView(); } catch (e) {}
+	try { closeHistoryView(); } catch (e) {}
 	try { if (typeof STATE !== 'undefined' && STATE === 'status') { $.toast({ title: 'Loaded', content: 'Voucher copied to the login field', type: 'info', delay: 2500 }); return; } } catch (e) {}
 	try { if (typeof setPortalState === 'function') { setPortalState('login'); } } catch (e) {}
 }
@@ -1037,11 +1161,9 @@ function paintVoucherBank() {
 	try { paintConvertBank(); } catch (e) {}
 }
 function showBankView() {
-	try { window.__bankOpener = document.activeElement; } catch (e) {}
-	try { paintVoucherBank(); } catch (e) {}
-	try { document.getElementById('view-bank').style.display = "block"; } catch (e) {}
-	window.__bankOpen = true;
-	try { document.getElementById('bankBack').focus(); } catch (e) {}
+	// Bank merged into the unified login-history view (saved section on
+	// top); kept as an entry point for any existing caller.
+	try { showHistoryView(); } catch (e) {}
 }
 function closeBankView() {
 	try { document.getElementById('view-bank').style.display = "none"; } catch (e) {}
@@ -1386,7 +1508,10 @@ function macNoColon() {
 
 // Fetch the router-published site ID (publish-site-id scheduler writes
 function loadSiteId() {
-	return $.ajax({ type: "GET", url: "/data/site-id.txt?date=" + (new Date().getTime()), timeout: ROUTER_TIMEOUT })
+	// Cached: boot starts this alongside settings/session detection, and the
+	// reLogin fast path asks again -- one fetch per page load, same promise.
+	if (window.__siteIdPromise) { return window.__siteIdPromise; }
+	var __siteP = $.ajax({ type: "GET", url: "/data/site-id.txt?date=" + (new Date().getTime()), timeout: ROUTER_TIMEOUT })
 		.done(function (data) {
 			var m = String(data == null ? "" : data).replace(/[^A-Za-z0-9]/g, "");
 			if (/^[A-Za-z0-9]{4,32}$/.test(m)) {
@@ -1394,6 +1519,8 @@ function loadSiteId() {
 			// Scope is real now, correct whatever boot() adopted from the
 			// "ERROR SITE ID" bucket before this fetch resolved.
 			__histBlocked = false;
+			__siteIdFallback = false;
+			try { __diag.siteId = "ok"; } catch (e) {}
 			adoptScopedVoucher(true);
 			try {
 				// Venue-scoped with the bare key as the pre-scope fallback,
@@ -1422,31 +1549,41 @@ try { renderSiteTag(); } catch (e) {}
 		try { flushPendingHistory(); } catch (e) {}
 		try { paintVoucherHistory(); } catch (e) {}
 			} else {
-				// Published but unreadable/placeholder: block history under the
-				// stale scope instead of silently writing into the wrong bucket.
-				__histBlocked = true;
+				// Published but unreadable/placeholder: fail soft to the shared
+				// device-local bucket (see __siteIdFallback) instead of losing
+				// history entirely to one router misconfig; queued entries drain.
+				__histBlocked = false;
+				__siteIdFallback = true;
+				try { __diag.siteId = "unreadable (fallback)"; } catch (e) {}
+				try { flushPendingHistory(); } catch (e) {}
 				try { paintVoucherHistory(); } catch (e) {}
 				try {
 					if (!getSessionValue("__siteIdWarned")) {
 						try { setSessionValue("__siteIdWarned", "1"); } catch (e) {}
-						$.toast({ title: "Site ID missing", content: "Failed saving voucher history. Site ID file is missing.", type: "error", delay: 6000 });
+						$.toast({ title: "Site ID missing", content: "Site ID file is missing — history will be saved on this device only until it is published.", type: "error", delay: 6000 });
 					}
 				} catch (e) { }
 			}
 		})
 		.fail(function (xhr, status, err) {
-			// No site id => a shared "ERROR SITE ID" bucket, so voucher history
-			// is neither saved nor shown until the file is published.
-			__histBlocked = true;
+			// No site id: fail soft to the shared "ERROR SITE ID" bucket
+			// (device-local, see __siteIdFallback) rather than losing history
+			// until the operator publishes the file. Queued entries drain.
+			__histBlocked = false;
+			__siteIdFallback = true;
+			try { __diag.siteId = "fetch failed (fallback)"; } catch (e) {}
 			try { if (__pendingHistPush.length) { setStorageValue('pendingHistQueue', JSON.stringify(__pendingHistPush)); } } catch (e) {}
+			try { flushPendingHistory(); } catch (e) {}
 			try { paintVoucherHistory(); } catch (e) {}
 			try {
 				if (!getSessionValue("__siteIdWarned")) {
 					try { setSessionValue("__siteIdWarned", "1"); } catch (e) {}
-					$.toast({ title: "Site ID missing", content: "Failed saving voucher history. Site ID file is missing.", type: "error", delay: 6000 });
+					$.toast({ title: "Site ID missing", content: "Site ID file is missing — history will be saved on this device only until it is published.", type: "error", delay: 6000 });
 				}
 			} catch (e) { }
 		});
+	window.__siteIdPromise = __siteP;
+	return __siteP;
 }
 
 // Boot loader.
@@ -1458,6 +1595,7 @@ function setBootText(t) {
 function hideBoot() {
 	if (bootDone) { return; }
 	bootDone = true;
+	try { __diag.bootTotalMs = Date.now() - __diag.t0; } catch (e) {}
 	$("#app").attr("style", "display: block");
 	try { $("#bootLoader").addClass("boot-fade"); } catch (e) {}
 	// Arm the one-shot halo fade-in now that the view is actually on screen.
@@ -1487,6 +1625,7 @@ function timedStep(label, promise, soft) {
 
 function boot() {
 	try { bootDone = false; } catch (e) {}
+	try { __diag.t0 = Date.now(); } catch (e) {}
 	try {
 		if (getStorageValue("portalBuild") !== "r5") {
 			var wipeKeys = ["activeVoucher", "isPaused", "forceLogout",
@@ -1498,21 +1637,28 @@ function boot() {
 			voucher = "";
 		}
 	} catch (e) { }
-	// settings.json is fetched async now. Everything below reads it, so the
-	// rest of boot is a function that runs once the settings land.
+	// settings.json is fetched async now. bootRest reads it, but the site-id
+	// fetch and the /status session probe need no settings values, so both
+	// start here in parallel with the settings fetch instead of queued
+	// behind it -- on a slow ESP that was two serial router round-trips
+	// before anything could paint. bootRest still runs once settings land.
 	//
 	// ponytail: no failsafe here. loadSettings() resolves on both failure paths
 	// and $.ajax has a timeout, so it cannot hang; the 9s failsafe further down
 	// covers a frozen script either way.
+	var __earlyDetectP = null;
+	try { loadSiteId(); } catch (e) {}
+	try { __earlyDetectP = detectState(); } catch (e) {}
 	try {
 		timedStep("Loading settings", loadSettings(), true).always(function () {
+			try { __diag.settingsMs = Date.now() - __diag.t0; } catch (e) {}
 			try { applySettings(__settingsText); } catch (e) {}
 			try { reportSettingsError(); } catch (e) {}
-			try { bootRest(); } catch (e2) { try { hideBoot(); } catch (e3) {} }
+			try { bootRest(__earlyDetectP); } catch (e2) { try { hideBoot(); } catch (e3) {} }
 		});
 	} catch (e) { try { hideBoot(); } catch (e2) {} }
 }
-function bootRest() {
+function bootRest(earlyDetectP) {
 	$("#footYear").text(new Date().getFullYear());
 	applyFlags();
 	try { sfxPreload(); } catch (e) {}
@@ -1585,8 +1731,9 @@ function bootRest() {
 	}, 9000);
 
 	var bootT0 = (new Date()).getTime();
-	timedStep("Detecting session", detectState(), true).done(function (state) {
+	timedStep("Detecting session", earlyDetectP || detectState(), true).done(function (state) {
 		bootStateKnown = true;
+		try { __diag.detectMs = Date.now() - __diag.t0; } catch (e) {}
 		render(state);
 		// The paused screen is gone: a logged-out client lands on the login page
 		// and a logged-in one on the status page. PAUSE and a refresh both come
@@ -1751,7 +1898,7 @@ function render(state) {
 	// without this it survived the whole tab - and a stale __resumePending
 	// is the precondition detectState() uses to decide "the router just
 	// refused a resume".
-	try { if (state != "login") { clearAutoLoginTried(); removeSessionValue("__resumePending"); clearSubmittedVoucher(); } } catch (e) {}
+	try { if (state != "login") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
 		return;
 	}
@@ -1995,6 +2142,9 @@ window.__softSessionRefresh = function () {
 							paintCountdownUrgency(secs);
 							fitCountdown("#remainTime");
 						}
+						// Keep the expiry label on the same authoritative clock
+						// instead of the value computed at page load.
+						try { if (typeof STATE !== 'undefined' && STATE === "status") { showValidity(); } } catch (e) {}
 					}
 				}
 			} catch (e) {}
@@ -2555,251 +2705,9 @@ function setPortalState(s) {
 	}
 }
 
-// Promo rates. Inline section, no modal.
+// Rates (table, cache, load) live in rates.js (loaded before this file).
 
-function humanDuration(mins) {
-	mins = parseInt(mins || 0, 10);
-	if (mins <= 0) { return "-"; }
-	if (mins < 60) { return mins + (mins == 1 ? " min" : " mins"); }
-	// Was: var h = Math.floor(mins / 60); if (h < 24) return h + " hour(s)";
-	// That floored and threw the remainder away, so a 90-minute rate sold as
-	// "1 hour" and a 25-hour rate sold as "1 day". Carry the remainder down
-	// through days, hours and minutes the same way paintRemainA11y() does.
-	var d = Math.floor(mins / 1440);
-	var h = Math.floor(mins % 1440 / 60);
-	var m = mins % 60;
-	var parts = [];
-	if (d) { parts.push(d + (d == 1 ? " day" : " days")); }
-	if (h) { parts.push(h + (h == 1 ? " hour" : " hours")); }
-	if (m) { parts.push(m + (m == 1 ? " min" : " mins")); }
-	return parts.join(" ");
-}
-
-// The vendo answers /getRates with its rates.data file: one rate per "|",
-// fields split by "#" (name#price#minutes#validity#dataLimit#profile). The
-// parser below mirrors the firmware's own split. A hand-edited copy of that
-// file can come back with newlines between rows instead of pipes, so both are
-// accepted rather than blanking the table over one stray line break.
-function parseRatesBody(text) {
-	var rows = String(text == null ? "" : text).replace(/\r/g, "").split(/\||\n|;/);
-	var out = [];
-	for (var i = 0; i < rows.length; i++) {
-		var row = rows[i].replace(/^\s+|\s+$/g, "");
-		if (row == "") { continue; }
-		var c = row.split("#");
-		if (c.length < 4 || String(c[0]).replace(/^\s+|\s+$/g, "") == "") { continue; }
-		out.push(c);
-	}
-	return out;
-}
-
-function ratesTableHtml(rows) {
-	var html = "<div class='table-responsive'><table class='table table-striped'>";
-	html += "<thead><tr><th scope=\"col\">Rate</th><th scope=\"col\">Time</th><th scope=\"col\">Expiry</th>";
-	html += "</tr></thead><tbody>";
-	for (var i = 0; i < rows.length; i++) {
-		var c = rows[i];
-		html += "<tr><td>" + escHtml(rateDisplay(c[0], c[1])) + "</td>";
-		html += "<td>" + humanDuration(c[2]) + "</td>";
-		html += "<td>" + humanDuration(c[3]) + "</td>";
-		html += "</tr>";
-	}
-	return html + "</tbody></table></div>";
-}
-
-// Just the host the request went to, for the failure line: a customer cannot
-// read a console, and "no answer from 10.0.0.254" is what tells the operator
-// whether the portal looked at the right box at all.
-function vendoHostLabel() {
-	var h = "";
-	try {
-		h = String(vendoUrl("")).replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/\/.*$/, "");
-	} catch (e) {}
-	return h;
-}
-
-function showRatesError(why) {
-	$("#ratesBody").html('<p class="rates-err">Rates are unavailable right now. ' + escHtml(why) +
-		' <button type="button" class="btn rates-retry" onclick="loadRates(); return false">RETRY</button></p>');
-}
-
-// One retry: the ESP drops or stalls a request while it is busy with the coin
-// slot, and a second ask a moment later normally lands.
-// Single-flight + generation-guarded: boot used to fire this twice (the
-// manual vendo picker's change trigger in applyFlags, then the boot job), and
-// the two responses raced -- a slow failure could paint an error over a good
-// table, or an old vendo's rates over a fresh pick. One logical load at a
-// time per vendo host: a repeat call for the same host joins the pending
-// load, a different host aborts and supersedes it, and stale callbacks
-// (generation mismatch) never paint.
-// Cached (stale-while-revalidate): the last good rates are kept venue-scoped
-// (plus the bare key as the pre-scope fallback, like selectedVendo) tagged
-// with the vendo host they came from. Every load still fetches fresh rates,
-// but a usable cache paints instantly instead of the placeholder, and the
-// fetch then compares canonical parsed rows against the cache: unchanged
-// means the on-screen table is left completely alone (no repaint, no
-// flicker); changed means re-cache and repaint. A failed fetch with a cache
-// on screen keeps the cached table rather than painting an error over it.
-// Returns a Deferred that resolves after the first real paint -- the cached
-// table when there is one (fetch continues in the background), otherwise
-// the fetch's terminal paint -- so the boot reveal can wait for rates being
-// on screen without waiting on the network when a cache hit already did it.
-var __ratesXhr = null;
-var __ratesGen = 0;
-var __ratesDeferred = null;
-var __ratesHost = "";
-var __ratesShown = "";
-// Logical-load-in-flight flag, separate from the Deferred: a cache hit
-// resolves the Deferred at once while the revalidating fetch (and any retry
-// backoff) is still running, and repeat calls must join that load, not
-// abort and restart it.
-var __ratesBusy = false;
-function ratesCanonical(rows) {
-	return rows.map(function (r) {
-		return r.map(function (c) { return String(c == null ? "" : c).trim(); }).join('#');
-	}).join('|');
-}
-function getWifiRatesCache() {
-	try {
-		var raw = getStorageValue(scopedKey('wifiRates'));
-		if (!raw) { raw = getStorageValue('wifiRates'); }
-		if (!raw) { return null; }
-		var o = JSON.parse(raw);
-		if (!o || typeof o.host !== "string" || typeof o.text !== "string" || !(o.rows instanceof Array)) { return null; }
-		return o;
-	} catch (e) { return null; }
-}
-function setWifiRatesCache(host, canonical, rows) {
-	try {
-		var s = JSON.stringify({ host: host, text: canonical, rows: rows });
-		setStorageValue(scopedKey('wifiRates'), s);
-		setStorageValue('wifiRates', s);
-	} catch (e) {}
-}
-function clearWifiRatesCache() {
-	try { removeStorageValue(scopedKey('wifiRates')); } catch (e) {}
-	try { removeStorageValue('wifiRates'); } catch (e) {}
-}
-// Paint the cached table for this host if there is one. Returns true when a
-// usable cache exists (already on screen counts), false otherwise.
-function paintCachedRates(host) {
-	var c = getWifiRatesCache();
-	if (!c || c.host !== host || !c.rows.length) { return false; }
-	if (__ratesShown !== c.text) {
-		$("#ratesBody").html(ratesTableHtml(c.rows));
-		__ratesShown = c.text;
-	}
-	return true;
-}
-function loadRates(attempt) {
-	var isRetry = attempt != null;
-	var tries = isRetry ? attempt : 2;
-	var host = "";
-	try { host = vendoUrl(""); } catch (e) {}
-	if (!isRetry && __ratesBusy && __ratesDeferred && __ratesHost === host) {
-		return __ratesDeferred.promise();
-	}
-	var gen, d;
-	if (!isRetry) {
-		__ratesGen++;
-		gen = __ratesGen;
-		if (__ratesXhr) { try { __ratesXhr.abort(); } catch (e) {} }
-		__ratesXhr = null;
-		__ratesDeferred = $.Deferred();
-		__ratesHost = host;
-		__ratesBusy = true;
-	}
-	d = __ratesDeferred || $.Deferred();
-	gen = __ratesGen;
-	if (paintCachedRates(host)) {
-		// Cache hit: rates are already on screen, so settle now and let the
-		// fetch below revalidate in the background.
-		try { d.resolve(); } catch (e) {}
-	} else {
-		$("#ratesBody").html("<p>Loading Wi-Fi rates…</p>");
-		__ratesShown = "";
-	}
-	var xhr = $.ajax({
-		type: "GET",
-		// text, never the sniffed type: a box that serves rates.data as
-		// application/json made jQuery try to parse "5#60#60|" as JSON, throw,
-		// and land in .fail() with a perfectly good rate list in hand.
-		dataType: "text",
-		cache: false,
-		url: vendoUrl("/getRates?date=" + (new Date().getTime())),
-		timeout: RATES_TIMEOUT
-	});
-	__ratesXhr = xhr;
-	xhr.done(function (data) {
-		if (gen !== __ratesGen) { return; }
-		__ratesBusy = false;
-		if (__ratesXhr === xhr) { __ratesXhr = null; }
-		var text = String(data == null ? "" : data);
-		// An HTML page here is the box's admin page or a captive redirect, not
-		// a rate list. Reporting "no rates configured" would send the operator
-		// to a screen that is not the problem. With a cache on screen that
-		// verdict is wrong too -- keep showing the last good rates.
-		if (text.indexOf("<") !== -1) {
-			if (!paintCachedRates(host)) {
-				showRatesError("The coin box answered with a web page instead of a rate list.");
-			}
-			try { d.resolve(); } catch (e) {}
-			return;
-		}
-		var rows = parseRatesBody(text);
-		if (rows.length == 0) {
-			clearWifiRatesCache();
-			__ratesShown = "";
-			$("#ratesBody").html("<p>No Wi-Fi rates configured on this vendo yet.</p>");
-			try { d.resolve(); } catch (e) {}
-			return;
-		}
-		var canonical = ratesCanonical(rows);
-		var cached = getWifiRatesCache();
-		if (__ratesShown && cached && cached.host === host && cached.text === canonical) {
-			// Unchanged: the cached table is on screen, leave it alone.
-			try { d.resolve(); } catch (e) {}
-			return;
-		}
-		setWifiRatesCache(host, canonical, rows);
-		$("#ratesBody").html(ratesTableHtml(rows));
-		__ratesShown = canonical;
-		try { d.resolve(); } catch (e) {}
-	}).fail(function () {
-		if (gen !== __ratesGen) { return; }
-		if (__ratesXhr === xhr) { __ratesXhr = null; }
-		if (tries > 1) {
-			var retryGen = gen;
-			setTimeout(function () { if (retryGen === __ratesGen) { try { loadRates(tries - 1); } catch (e) {} } }, 1200);
-			return;
-		}
-		__ratesBusy = false;
-		if (!paintCachedRates(host)) {
-			var label = vendoHostLabel();
-			showRatesError(label ? ("The coin box at " + label + " did not answer.") : "The coin box did not answer.");
-		}
-		try { d.resolve(); } catch (e) {}
-	});
-	return d.promise();
-}
-
-function escHtml(s) {
-	return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
-
-// priceHint is the authoritative price column (rates.data field 1). The name
-// normally already carries the number, so output is unchanged for every shipped
-// row; the hint only rescues names that do not, e.g. "2-hour promo" scraping
-// as 2 when the real price is 5.
-// ponytail: kept the scrape rather than adding a column, so today's table is
-// byte-identical and only the broken case changes.
-function rateDisplay(raw, priceHint) {
-	var t = String(raw == null ? "" : raw).trim();
-	var m = t.match(/(\d+(?:\.\d+)?)/);
-	if (m) { try { return currencySym + new Intl.NumberFormat("en-PH", { maximumFractionDigits: 2 }).format(parseFloat(m[1])); } catch (e) {} return currencySym + m[1]; }
-	if (priceHint != null && String(priceHint).trim() != "") { return rateDisplay(String(priceHint)); }
-	return t;
-}
+// escHtml()/rateDisplay() live in pure.js.
 
 // Session resume. Login page.
 
@@ -2865,9 +2773,32 @@ function resumeSession() {
 			|| em.indexOf("login limit") !== -1
 			|| em.indexOf("device limit") !== -1);
 		if (inUse) {
-			// Code valid but online elsewhere (shared-users=1), keep it
+			// Code valid but online elsewhere (shared-users=1), keep it.
+			// Instead of leaving the customer to watch and tap CONNECT again,
+			// retry quietly a few times: each attempt is a login submit, and
+			// the attempt that lands after the other device pauses/drops
+			// succeeds. Bounded (5 retries, 10s apart, per tab session) and
+			// stopped the moment the customer takes a field or starts a coin
+			// insert (autoLoginAllowed). Member sessions never auto-retry
+			// here -- doLogin() would submit the voucher box, not the account.
 			try { $('#voucherInput').val(voucher); } catch (e) {}
-			$.toast({ title: 'In use', content: "This code is online on another device. Pause it there or wait 30s, then tap CONNECT to retry", type: 'warning', delay: 8000 });
+			var inuseTries = 0;
+			var inuseMember = false;
+			try { inuseTries = parseInt(getSessionValue("__inuseTries") || "0", 10); } catch (e) {}
+			if (!isFinite(inuseTries) || inuseTries < 0) { inuseTries = 0; }
+			try { inuseMember = !!memberLoginName(); } catch (e) {}
+			var willRetry = !inuseMember && !!voucher && inuseTries < 5;
+			try { setSessionValue("__inuseTries", String(inuseTries + 1)); } catch (e) {}
+			$.toast({ title: 'In use', content: willRetry ? "This code is online on another device. We'll keep trying automatically for a minute — or tap CONNECT to try now" : "This code is online on another device. Pause it there or wait a moment, then tap CONNECT to retry", type: 'warning', delay: 8000 });
+			if (willRetry) {
+				setTimeout(function () {
+					try {
+						if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+						try { clearAutoLoginTried(); } catch (e) {}
+						doLogin();
+					} catch (e) {}
+				}, 10000);
+			}
 		} else if (em.indexOf("uptime limit") !== -1 || em.indexOf("uptime-limit") !== -1 || em.indexOf("traffic limit") !== -1 || em.indexOf("traffic-limit") !== -1 || em.indexOf("time has all been used") !== -1 || em.indexOf("traffic has all been used") !== -1) {
 			// UpTime and Traffic are the same verdict for the customer: the code is
 			// spent, retrying will never help. Traffic was unmapped before and fell
@@ -3058,54 +2989,7 @@ function resumeSession() {
 
 // Validity. Status and logout pages.
 
-// The expiry a session file carries. RouterOS writes "nov/30 01:16:07" on
-// ROS6 and "2026-11-30 01:16:07" on ROS7; neither is ISO 8601, and Safari
-// returns NaN for both. Going through Date.parse therefore read EVERY IPS
-// session file as stale on an iPhone, which hid the countdown and let
-// resumeSession wipe the stored code. Fields are parsed by hand instead.
-var ROS_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
-function parseValidity(raw) {
-	raw = String(raw == null ? "" : raw).trim();
-	if (raw.length == 0) { return null; }
-	var now = new Date();
-	var m, nowMs = now.getTime(), hh, mi, ss, mo, dd, y;
-	m = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(raw);
-	if (m) {
-		hh = parseInt(m[4], 10); mi = parseInt(m[5], 10); ss = parseInt(m[6] || 0, 10);
-		if (hh > 23 || mi > 59 || ss > 59) { return null; }
-		return parsedDate(new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), hh, mi, ss).getTime());
-	}
-	m = /^([A-Za-z]{3})\/(\d{1,2})(?:\/(\d{4}))?[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(raw);
-	if (m) {
-		mo = ROS_MONTHS[m[1].toLowerCase()];
-		if (mo == null) { return null; }
-		dd = parseInt(m[2], 10); hh = parseInt(m[4], 10); mi = parseInt(m[5], 10); ss = parseInt(m[6] || 0, 10);
-		if (dd < 1 || dd > 31 || hh > 23 || mi > 59 || ss > 59) { return null; }
-		if (m[3]) { return parsedDate(new Date(parseInt(m[3], 10), mo, dd, hh, mi, ss).getTime()); }
-		// No year. Picking the current one read every code as valid for ~a
-		// year across New Year, which let the staleness gate auto-login a dead
-		// code, so test the three plausible years and keep the nearest.
-		var best = null, bestDist = Infinity;
-		for (y = now.getFullYear() - 1; y <= now.getFullYear() + 1; y++) {
-			var at = new Date(y, mo, dd, hh, mi, ss).getTime();
-			var dist = Math.abs(at - nowMs);
-			if (dist < bestDist) { bestDist = dist; best = at; }
-		}
-		return parsedDate(best);
-	}
-	// A bare time is "today, at that time".
-	m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
-	if (m) {
-		hh = parseInt(m[1], 10); mi = parseInt(m[2], 10); ss = parseInt(m[3] || 0, 10);
-		if (hh > 23 || mi > 59 || ss > 59) { return null; }
-		return parsedDate(new Date(now.getFullYear(), now.getMonth(), now.getDate(), hh, mi, ss).getTime());
-	}
-	return parsedDate(Date.parse(raw));
-}
-function parsedDate(ms) {
-	var d = new Date(ms);
-	return (d instanceof Date && isFinite(d.getTime())) ? d : null;
-}
+// parseValidity()/parsedDate() live in pure.js (loaded before this file).
 
 function renderExpiration(html) {
 	// The expiry line is written twice: a dash (or nothing) on the first paint,
@@ -3180,7 +3064,7 @@ function showValidity() {
 			// two sibling parsers had no cap at all. 300 still catches a router
 			// error page while never touching a real session file.
 			if (String(data == null ? "" : data).length > 300) {
-				if (fallbackValidity()) { d.resolve(); } else { d.reject(); }
+				if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); }
 				return;
 			}
 		var str = String(data);
@@ -3188,6 +3072,10 @@ function showValidity() {
 		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
 		if (t == null) {
+			// A manual/Winbox code has no validity date, but its router
+			// session still ends at limit-uptime -- sessiontime is the truth
+			// there, ahead of the blanket "No expiry".
+			if (renderValidityFromSession()) { d.resolve(); return; }
 			renderExpiration("No expiry");
 			d.resolve();
 			return;
@@ -3206,7 +3094,24 @@ function showValidity() {
 			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { renderExpiration("No expiry"); d.resolve(); }
 			return;
 		}
-		renderExpiration(formatExpiryLeft(t));
+		// Both clocks run on a voucher session: the validity date above and
+		// the router's session-time-left. The session really ends at the
+		// EARLIER of the two (limit-uptime can be shorter than the sale
+		// validity, and vice versa), so show the earlier expiry rather than
+		// whichever source happened to be consulted first.
+		var finalT = t;
+		try {
+			var rawSt = String(window.sessiontime == null ? "" : window.sessiontime).trim();
+			var secsSt = parseInt(rawSt, 10);
+			if (isFinite(secsSt) && secsSt > 0) {
+				var sessExp = Date.now() + secsSt * 1000;
+				if (sessExp < t.getTime()) {
+					finalT = new Date(sessExp);
+					try { setVouchValue(voucher, "validity", String(sessExp)); } catch (e2) {}
+				}
+			}
+		} catch (e) {}
+		renderExpiration(formatExpiryLeft(finalT));
 		d.resolve();
 		})
 		.fail(function () {
@@ -3529,7 +3434,7 @@ function saveVoucherBtnAction() {
 			totalCoinReceived = 0;
 			insertingCoin = false;
 			try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {}
-			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); } catch (e) { }
+			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); sfxVibrate([60, 40, 60]); } catch (e) { }
 			$.toast({ title: 'Success', content: 'Thank you for the purchase!, will do auto login shortly', type: 'success', delay: 3000 });
 			autoLoginAfterUseVoucher();
 		} else if (data.errorCode == "coinslot.busy" && paidCoins > 0) {
@@ -3538,7 +3443,7 @@ function saveVoucherBtnAction() {
 			totalCoinReceived = 0;
 			insertingCoin = false;
 			if (data.validity) { try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {} }
-			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); } catch (e) { }
+			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); sfxVibrate([60, 40, 60]); } catch (e) { }
 			$.toast({ title: 'Success', content: 'Thank you for the purchase!, will do auto login shortly', type: 'success', delay: 3000 });
 			autoLoginAfterUseVoucher();
 		} else {
@@ -3880,6 +3785,7 @@ function clearCoinErr() {
 function notifyCoinSlotError(errorCode) {
 	// The error sound now rides along in the $.toast wrapper below.
 	var coinMsg = errorCodeMap[errorCode] || ('Request failed (' + errorCode + '), please try again');
+	try { __diag.lastErr = errorCode + ' - ' + coinMsg; } catch (e) {}
 	try {
 		$("#coinErr").text(coinMsg).show();
 		// Only move focus when the coin panel is actually on screen, or the
@@ -3969,23 +3875,4 @@ function convertVoucherAction() {
 	});
 }
 
-function secondsToDhms(seconds) {
-	seconds = Number(seconds);
-	if (!isFinite(seconds) || seconds <= 0) { return "-"; }
-	seconds = Math.max(0, seconds);
-	var mins = Math.floor(seconds / 60);
-	if (mins < 1) { return "less than a minute"; }
-	if (mins < 60) { return mins + (mins == 1 ? " min" : " mins"); }
-	var hours = Math.floor(mins / 60);
-	var remMins = mins % 60;
-	if (hours < 48) {
-		var hTxt = hours + (hours == 1 ? " hour" : " hours");
-		if (remMins == 0) { return hTxt; }
-		return hTxt + " and " + remMins + (remMins == 1 ? " min" : " mins");
-	}
-	var days = Math.floor(hours / 24);
-	var remHours = hours % 24;
-	var dTxt = days + (days == 1 ? " day" : " days");
-	if (remHours == 0) { return dTxt; }
-	return dTxt + " and " + remHours + (remHours == 1 ? " hour" : " hours");
-}
+// secondsToDhms() lives in pure.js.
