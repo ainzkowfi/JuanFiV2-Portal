@@ -555,16 +555,6 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     min-height: 36px;
     font-size: 13px;
 }
-.rates-best {
-    font-size: 10px;
-    font-weight: 700;
-    color: #0c2b16;
-    background: #4cd137;
-    border-radius: 4px;
-    padding: 1px 5px;
-    margin-left: 4px;
-    white-space: nowrap;
-}
 /* M1: coin-panel action targets, fat-finger safe. */
 .coinbtns {
     display: flex;

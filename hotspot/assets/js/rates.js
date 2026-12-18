@@ -8,21 +8,12 @@
 // humanDuration()/parseRatesBody() live in pure.js (loaded before this file).
 
 function ratesTableHtml(rows) {
-	// Best value = lowest price per hour (field 1 = price, field 2 = minutes).
-	var bestIdx = -1, bestPph = Infinity;
-	for (var bi = 0; bi < rows.length; bi++) {
-		var bPrice = parseFloat(rows[bi][1]), bMins = parseInt(rows[bi][2], 10);
-		if (isFinite(bPrice) && bPrice > 0 && isFinite(bMins) && bMins > 0) {
-			var pph = bPrice / (bMins / 60);
-			if (pph < bestPph) { bestPph = pph; bestIdx = bi; }
-		}
-	}
 	var html = "<div class='table-responsive'><table class='table table-striped'>";
 	html += "<thead><tr><th scope=\"col\">Rate</th><th scope=\"col\">Time</th><th scope=\"col\">Expiry</th>";
 	html += "</tr></thead><tbody>";
 	for (var i = 0; i < rows.length; i++) {
 		var c = rows[i];
-		html += "<tr><td>" + escHtml(rateDisplay(c[0], c[1])) + (rows.length > 1 && i === bestIdx ? ' <span class="rates-best">Best value</span>' : "") + "</td>";
+		html += "<tr><td>" + escHtml(rateDisplay(c[0], c[1])) + "</td>";
 		html += "<td>" + humanDuration(c[2]) + "</td>";
 		html += "<td>" + humanDuration(c[3]) + "</td>";
 		html += "</tr>";
