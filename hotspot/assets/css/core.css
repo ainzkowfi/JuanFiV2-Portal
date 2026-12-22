@@ -514,8 +514,28 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     z-index: 11000;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    /* Overlapping stack instead of a vertical list, see the .jtoast rules
+       right below. */
+    gap: 0;
     max-width: min(92vw, 340px);
+}
+/* Overlapping toast stack. Toasts append oldest-first, so each newer one
+   tucks over the one before it (later siblings paint above at equal
+   z-index) and the newest ends up in front. Older cards peek out from the
+   top, stepped inward on both sides like a deck of cards, which keeps the
+   bold title -- the toast's first line -- readable in the visible sliver. */
+#voucher-toasts .jtoast {
+    position: relative;
+}
+#voucher-toasts .jtoast + .jtoast {
+    margin-top: -34px;
+}
+#voucher-toasts .jtoast:nth-last-child(2) { margin-left: 8px; margin-right: 8px; }
+#voucher-toasts .jtoast:nth-last-child(3) { margin-left: 16px; margin-right: 16px; }
+#voucher-toasts .jtoast:nth-last-child(n+4) { margin-left: 24px; margin-right: 24px; }
+/* The front card carries the deepest shadow so it separates from the deck. */
+#voucher-toasts .jtoast:last-child {
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
 }
 .jtoast {
     background-color: #1c2330;
