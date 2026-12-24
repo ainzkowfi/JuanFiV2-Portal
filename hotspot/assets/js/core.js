@@ -3071,6 +3071,14 @@ function showValidity() {
 		var hash = str.lastIndexOf("#");
 		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
+		// The router writes "<code>#none" for a code with no expiry. Believe it:
+		// session time left is remaining uptime, not an expiry date.
+		if (hash >= 0 && str.slice(hash + 1).trim() === "none" && (!voucher || fileVoucher === voucher)) {
+			try { setVouchValue(voucher, "validity", "none"); } catch (e4) {}
+			renderExpiration("No expiry");
+			d.resolve();
+			return;
+		}
 		if (t == null) {
 			// A manual/Winbox code has no validity date, but its router
 			// session still ends at limit-uptime -- sessiontime is the truth

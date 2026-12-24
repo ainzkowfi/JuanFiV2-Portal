@@ -82,18 +82,28 @@
     }
     :local iValidUntil [/system scheduler get $user next-run];
     /file print file="$jfFile" where name="dummyfile";
+    :delay 1s;
     :local x 10;:while (($x>0) and ([/file find name="$jfFile"]="")) do={:set x ($x-1);:delay 1s};
     /file set "$jfFile" contents=("$user#" . $iValidUntil);
     :log info ("On-Login(" . $user . "): mac=[" . $jfMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
   }
 };
 
-# --- # Scheduler exists but its record is gone: rebuild the record ---
+# --- # Does this phone's record belong to THIS code? ---
+# One file per MAC, so it can still hold an older or different code.
+:local jfOwn false;
+:if ([:len [/file find name=$jfFile]]>0) do={
+  :do {
+    :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOwn true };
+  } on-error={};
+}
+
+# --- # Scheduler exists but its record is gone or wrong: rewrite it ---
 # data/<mac>.txt can be deleted by hand, or lost to a failed write. The
 # scheduler is still the authority, so put its next-run back without touching
 # the interval or adding time.
 :if ([/system scheduler find name=$user]!="") do={
-  :if ([:len [/file find name=$jfFile]]=0) do={
+  :if (!$jfOwn) do={
     :if ([/file find name="$HSFilePath/data"]="") do={
       :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
       :local hWait 3;
@@ -101,6 +111,7 @@
       :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
     }
     /file print file="$jfFile" where name="dummyfile";
+    :delay 1s;
     :local hTry 10;
     :while (($hTry>0) and ([/file find name="$jfFile"]="")) do={ :set hTry ($hTry-1); :delay 1s };
     :do { /file set "$jfFile" contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file rebuild failed") };
@@ -147,7 +158,7 @@
 # A code made in Winbox has no sale comment, and a session whose scheduler and
 # record were both deleted has already spent its comment at the first login.
 # Neither may invent a scheduler: "none" is written and no countdown starts.
-:if (($iTimeMin>0) and ([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]=0)) do={
+:if (($iTimeMin>0) and ([/system scheduler find name=$user]="") and (!$jfOwn)) do={
   :if ([/file find name="$HSFilePath/data"]="") do={
     :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
     :local nWait 3;
@@ -155,6 +166,7 @@
     :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
   }
   /file print file="$jfFile" where name="dummyfile";
+  :delay 1s;
   :local x 10;:while (($x>0) and ([/file find name="$jfFile"]="")) do={:set x ($x-1);:delay 1s};
   /file set "$jfFile" contents=("$user#none");
   :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfFile . "] valid=[none]");
