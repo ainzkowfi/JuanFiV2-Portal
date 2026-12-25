@@ -99,10 +99,16 @@ function parseRosTime(text, nowMs) {
 }
 
 // "code#nov/30 01:16:07" / "code#none" -> { user, value }.
+// "code#paused#nov/30 01:16:07" / "code#paused#none" -> paused marker.
 function parseRecord(text) {
   if (text == null) { return null; }
   const s = String(text).trim();
   if (!s) { return null; }
+  const p = /^(.+)#paused(?:#(.*))?$/.exec(s);
+  if (p) {
+    const until = p[2] == null || p[2] === "" ? "none" : p[2];
+    return { user: p[1], value: "paused#" + until, paused: true, pausedUntil: until };
+  }
   const i = s.lastIndexOf("#");
   return i < 0 ? { user: s, value: "" } : { user: s.slice(0, i), value: s.slice(i + 1) };
 }
@@ -182,6 +188,33 @@ function onLogin(input) {
     return out;
   }
 
+  // Paused record: OnLogin.txt puts the normal record back. The scheduler was
+  // left alone by OnLogout; if it was deleted by hand while paused, rebuild it
+  // from the valid-until the marker kept. A no-expiry marker goes back to
+  // "code#none" with no scheduler.
+  if (record && record.user === user && record.paused) {
+    if (hasScheduler) {
+      const interval = minutes(input.schedulerIntervalMin);
+      if (interval > 0) {
+        out.contents = user + "#" + formatRosTime(start + interval * 60000);
+        out.reason = "resume paused session";
+        return out;
+      }
+    }
+    if (record.pausedUntil && record.pausedUntil !== "none") {
+      const until = parseRosTime(record.pausedUntil, now);
+      if (until != null) {
+        out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
+        out.contents = user + "#" + formatRosTime(until);
+        out.reason = "resume paused session (rebuild scheduler)";
+        return out;
+      }
+    }
+    out.contents = user + "#none";
+    out.reason = "resume paused session (no expiry)";
+    return out;
+  }
+
   // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the
   // record from the scheduler's next-run without adding time, so a file
   // deleted by hand comes back on the next login instead of staying gone.
@@ -223,19 +256,39 @@ function onLogin(input) {
 
 // ---- OnLogout.txt --------------------------------------------------------
 //
-// Only "session timeout" touches the scheduler. A customer pressing LOGOUT
-// must not reschedule anything: the code stays usable and the file stays put
-// so RESUME can read it.
+// "session timeout" nudges the scheduler 5s out. "user logout" (PAUSE) writes
+// the pause marker into this phone's existing record; the scheduler is never
+// rescheduled by PAUSE, so the original valid-until still ends the code.
 function onLogout(input) {
   input = input || {};
   const cause = String(input.cause == null ? "" : input.cause);
+  if (cause === "user logout") {
+    const user = String(input.user == null ? "" : input.user);
+    const record = parseRecord(input.fileContents);
+    if (!user || !record || record.user !== user) {
+      return { rescheduleSecs: null, contents: null, reason: "no record for this user" };
+    }
+    let until = "none";
+    if (input.hasScheduler) {
+      if (input.schedulerNextRunMs != null) {
+        until = formatRosTime(input.schedulerNextRunMs);
+      } else if (input.schedulerStartedAtMs != null && input.schedulerIntervalMin != null) {
+        until = formatRosTime(Number(input.schedulerStartedAtMs) + minutes(input.schedulerIntervalMin) * 60000);
+      } else if (record.paused) {
+        until = record.pausedUntil || "none";
+      } else {
+        until = record.value || "none";
+      }
+    }
+    return { rescheduleSecs: null, contents: user + "#paused#" + until, reason: "write pause marker" };
+  }
   if (cause !== "session timeout") {
-    return { rescheduleSecs: null, reason: "cause is not a session timeout" };
+    return { rescheduleSecs: null, contents: null, reason: "cause is not a session timeout" };
   }
   if (!input.hasScheduler) {
-    return { rescheduleSecs: null, reason: "no scheduler to nudge" };
+    return { rescheduleSecs: null, contents: null, reason: "no scheduler to nudge" };
   }
-  return { rescheduleSecs: 5, reason: "schedule next-run 5s out" };
+  return { rescheduleSecs: 5, contents: null, reason: "schedule next-run 5s out" };
 }
 
 module.exports = {

@@ -1287,23 +1287,82 @@ function vKey(vc, suffix) { return (vc ? scopedKey(vc + suffix) : null); }
 function getVouchValue(vc, suffix) { var k = vKey(vc, suffix); return k ? getStorageValue(k) : null; }
 function setVouchValue(vc, suffix, val) { var k = vKey(vc, suffix); if (k) { setStorageValue(k, val); } }
 function removeVouchValue(vc, suffix) { var k = vKey(vc, suffix); if (k) { removeStorageValue(k); } }
-// "A pause is pending, waiting for the CONNECT tap on the login page". It
-// never selects a view of its own: PAUSE ends the session and the login page it
-// lands on shows the code back in the box plus the CONNECT toast.
+// "A pause is pending". The paused screen itself is driven by the router
+// marker in data/<mac>.txt ("<code>#paused#<valid-until>"), so it survives a
+// new browser or a phone reboot. These local flags cover the first visit
+// after the validity scheduler deleted that marker: the flag is the only
+// witness that the absent marker means "expired", not "never paused".
 //
-// The flag itself is venue-scoped, which is why PAUSE also parks three UNSCOPED
-// one-tab companions: the login page can run before /data/site-id.txt answers,
-// and a scoped read then lands in the "ERROR SITE ID" bucket and finds nothing.
-// __jfPauseCode is the code to put back, __jfPauseToast is the prompt (consumed
-// the first time it is shown, so a reload stays quiet) and __jfPauseHold keeps
-// the page from auto-connecting the session the customer deliberately stopped.
+// The flag itself is venue-scoped, which is why PAUSE also parks UNSCOPED
+// companions: the login page can run before /data/site-id.txt answers, and a
+// scoped read then lands in the "ERROR SITE ID" bucket and finds nothing.
+// jfPausedPending is the unscoped persistent copy read before the site id is
+// known; __jfPauseCode/__jfPauseHold are the one-tab fallbacks.
 function getPausedFlag() { return getStorageValue(scopedKey('isPaused')); }
-function setPausedFlag() { return setStorageValue(scopedKey('isPaused'), "1"); }
+function setPausedFlag() {
+	try { setStorageValue('jfPausedPending', "1"); } catch (e) {}
+	return setStorageValue(scopedKey('isPaused'), "1");
+}
 function removePausedFlag() {
 	// The companions go with the flag: a hold left behind would keep the login
 	// page from ever auto-connecting again.
+	try { removeStorageValue('jfPausedPending'); } catch (e) {}
 	try { removeSessionValue("__jfPauseToast"); removeSessionValue("__jfPauseCode"); removeSessionValue("__jfPauseHold"); } catch (e) {}
 	return removeStorageValue(scopedKey('isPaused'));
+}
+function getPauseMarkerPending() {
+	try { if (getStorageValue('jfPausedPending') == "1") { return true; } } catch (e) {}
+	try { if (getPausedFlag() == "1") { return true; } } catch (e) {}
+	try { if (getSessionValue("__jfPauseHold") == "1") { return true; } } catch (e) {}
+	return false;
+}
+// Parse the router pause marker. Format: "<code>#paused#<valid-until>" where
+// valid-until is the scheduler next-run, or "none" for a no-expiry code.
+function parsePauseMarker(str) {
+	var s = String(str == null ? "" : str).trim();
+	if (!s || s.length > 300 || s.indexOf("<") >= 0 || s === "not found") { return null; }
+	var code = "", raw = "";
+	var i = s.lastIndexOf("#paused#");
+	if (i > 0) {
+		code = s.slice(0, i);
+		raw = s.slice(i + 8);
+	} else {
+		i = s.lastIndexOf("#paused");
+		if (i > 0 && i + 7 === s.length) { code = s.slice(0, i); raw = "none"; }
+		else { return null; }
+	}
+	code = String(code || "").trim();
+	if (!code || isMemberUser(code)) { return null; }
+	raw = String(raw || "").trim();
+	var noExpiry = (!raw || raw === "none");
+	var validUntil = noExpiry ? null : parseValidity(raw);
+	return { code: code, noExpiry: noExpiry, validUntil: validUntil, raw: s };
+}
+// Read this phone's data record. Returns { marker, record }: marker is a
+// parsed pause marker, record says the file held a normal session record
+// instead. While a pause is pending, a missing file is retried briefly: the
+// logout response can land before OnLogout finishes rewriting the record.
+function probePauseState() {
+	var d = $.Deferred();
+	var pending = getPauseMarkerPending();
+	var left = pending ? 3 : 0;
+	function once(rem) {
+		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
+			.done(function (data) {
+				var raw = String(data == null ? "" : data).trim();
+				var marker = parsePauseMarker(raw);
+				if (marker) { d.resolve({ marker: marker, record: true }); return; }
+				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
+				if (!looksRecord && rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
+				d.resolve({ marker: null, record: looksRecord });
+			})
+			.fail(function () {
+				if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
+				d.resolve({ marker: null, record: true, unknown: true });
+			});
+	}
+	once(left);
+	return d.promise();
 }
 // Deliberately UNSCOPED (like autoLoginTried): set before logout and read
 // after reload, potentially under a different site scope. Scoped reads used
@@ -1453,7 +1512,7 @@ function clearAutoLoginTried() {
 }
 
 function wipePortalStorage() {
-	var fixed = ["activeVoucher", "activeVoucher_ts", "isPaused", "forceLogout",
+	var fixed = ["activeVoucher", "activeVoucher_ts", "isPaused", "jfPausedPending", "forceLogout",
 		"redirectLogin", "ignoreSaveCode", "insertCoinRefreshed",
 		"totalCoinReceived", "reLogin", "selectedVendo", "voucherHistory",
 		"voucherBank", "pendingHistQueue", "lastUp", "lastDown"];
@@ -1676,9 +1735,7 @@ function bootRest(earlyDetectP) {
 	// The hold is the unscoped half of the pause marker: it is readable before
 	// /data/site-id.txt answers, so a pause in effect is never overridden by a
 	// reLogin flag left behind by an interrupted extend.
-	var reLoginPauseHold = false;
-	try { reLoginPauseHold = (getSessionValue("__jfPauseHold") == "1"); } catch (eRH) {}
-	if (getReLoginFlag() == '1' && getPausedFlag() != "1" && !reLoginPauseHold) {
+	if (getReLoginFlag() == '1' && !getPauseMarkerPending()) {
 		removeReLoginFlag();
 		// NO prefill here: the venue scope is still unknown, so a read now
 		// lands in the "ERROR SITE ID" bucket and loadSiteId's correction
@@ -1743,7 +1800,7 @@ function bootRest(earlyDetectP) {
 		var jobs = [ratesPromise];
 		if (state == "login") {
 			jobs.push(timedStep("Checking session", resumeSession(), true));
-		} else {
+		} else if (state != "paused") {
 			jobs.push(timedStep("Loading session", showValidity(), true));
 			jobs.push(timedStep("Checking voucher", validateStatusVoucher(), true));
 		}
@@ -1802,7 +1859,7 @@ function detectState() {
 		var force = new URLSearchParams(location.search).get("state");
 		var stateOverrideOk = false;
 		try { stateOverrideOk = (getSessionValue("__allowStateOverride") == "1") || /[?&]dbg=1/.test(location.search || ""); } catch (e) {}
-		if (stateOverrideOk && (force == "login" || force == "status")) {
+		if (stateOverrideOk && (force == "login" || force == "status" || force == "paused")) {
 			d.resolve(force);
 			return d.promise();
 		}
@@ -1813,12 +1870,27 @@ function detectState() {
 	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT }).done(function (data) {
 		var html = String(data);
 		if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) {
-			// Router says logged out. A pause marker never logs anyone back in:
-			// resumeSession() puts the code back in the box and toasts "tap
-			// CONNECT". The marker stays set so that path knows why the box is
-			// filled and does not auto-login a session the customer deliberately
-			// stopped; a successful login lands on status, which clears it.
-			d.resolve("login");
+			// Router says logged out. Read this phone's record: a pause marker
+			// restores the paused screen for any browser. If the marker is gone
+			// but a pause was pending, the validity scheduler ran out while
+			// paused; the first visit gets the Expired toast once.
+			probePauseState().done(function (res) {
+				var m = res && res.marker;
+				var nowMs = (new Date()).getTime();
+				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
+				var pending = getPauseMarkerPending();
+				if (m && !mExpired) {
+					try { window.__pauseMarker = m; } catch (e) {}
+					d.resolve("paused");
+					return;
+				}
+				try { window.__pauseMarker = null; } catch (e) {}
+				if (pending && (mExpired || (res && !res.record))) {
+					try { window.__pauseExpired = true; } catch (e) {}
+				}
+				d.resolve("login");
+			});
+			return;
 		} else {
 			// Logged in, so a pause cannot be in effect (pausing ends the
 			// router session). Clear the flag here or the next login page keeps
@@ -1875,11 +1947,11 @@ function render(state) {
 	// with macAsVoucherCode the global can still be the boot-time MAC prefill
 	// even though the session is running on a stored voucher, and recording the
 	// MAC would push a code the customer never used into their history.
-	try {
-		if (state != "login" && !window.__memberName) {
+			try {
+		if (state == "status" && !window.__memberName) {
 			var hv = getActiveVoucher() || voucher;
 			if (hv) { pushVoucherHistory(hv); }
-		} else if (state != "login" && window.__memberName) {
+		} else if (state == "status" && window.__memberName) {
 			// Successful member login: record it as a tagged member history
 			// entry (never as a voucher code -- that is what used to put the
 			// account name in the voucher box after logout). The password
@@ -1898,10 +1970,11 @@ function render(state) {
 	// without this it survived the whole tab - and a stale __resumePending
 	// is the precondition detectState() uses to decide "the router just
 	// refused a resume".
-	try { if (state != "login") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); clearSubmittedVoucher(); } } catch (e) {}
+	try { if (state == "status") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
 		return;
 	}
+	if (state == "paused") { paintPausedView(); return; }
 	if (state == "status") {
 		// A member session shows the account name; there is no code to copy.
 		var shownCode = window.__memberName || voucher;
@@ -1915,6 +1988,42 @@ function render(state) {
 		startCountdown();
 		previewUrgencyHook();
 	}
+}
+
+// Paused view. Driven by the router marker, so it restores after days and in
+// a fresh browser. Only the validity time is known before login; the router
+// keeps the remaining usage time on the hotspot user until RESUME.
+function paintPausedView() {
+	var m = window.__pauseMarker || null;
+	var vc = (m && m.code) || "";
+	if (!vc) { try { vc = getActiveVoucher() || voucher || ""; } catch (e) {} }
+	if (vc) {
+		voucher = vc;
+		try { window.currentVoucher = vc; } catch (e) {}
+		try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
+		try { prefillVoucherBox(vc); } catch (e) {}
+	}
+	try { $("#pausedVoucher").text(vc || "-"); } catch (e) {}
+	paintPausedTimeLeft();
+	try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); } } catch (e) {}
+	window.__pausedTimer = setInterval(paintPausedTimeLeft, 30000);
+}
+function paintPausedTimeLeft() {
+	var m = window.__pauseMarker || null;
+	var txt = "-";
+	try {
+		if (m && m.noExpiry) {
+			txt = "No expiry";
+		} else if (m && m.validUntil) {
+			if (m.validUntil.getTime() <= new Date().getTime()) {
+				txt = "expired";
+				setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
+			} else {
+				txt = formatExpiryLeft(m.validUntil);
+			}
+		}
+	} catch (e) { txt = "-"; }
+	try { $("#pausedValidUntil").text(txt); } catch (e) {}
 }
 
 function tbox(n, one, many) {
@@ -2417,6 +2526,7 @@ function applyFlags() {
 		try { $("#footYear").text(new Date().getFullYear()); } catch (e) {}
 		try { if (jfDbg) { $("#portalVer").text(SOUND_V.replace(/^\?v=/, "v")); } else { $("#portalVer").hide(); } } catch (e) {}
 		try { renderSiteTag(); } catch (e) {}
+		try { renderIfaceTag(); } catch (e) {}
 		try { renderFooterSocial(); } catch (e) {}
 	} catch(e) {}
 }
@@ -2432,6 +2542,18 @@ function renderSiteTag() {
 		// page tells the customer nothing and reads as a broken build; an
 		// operator who does publish a site id still sees it.
 		if (!s || s === "ERROR_SITE_ID") { el.text("").hide(); return; }
+		el.text(s).show();
+	} catch (e) {}
+}
+
+function renderIfaceTag() {
+	try {
+		var el = $("#ifaceTag");
+		if (!el || el.length === 0) { return; }
+		var s = "";
+		try { s = window.interfaceName ? String(window.interfaceName) : ""; } catch (e) {}
+		// An unexpanded router variable is not an interface name.
+		if (!s || s.indexOf("$(") !== -1) { el.text("").hide(); return; }
 		el.text(s).show();
 	} catch (e) {}
 }
@@ -2697,6 +2819,7 @@ function setPortalState(s) {
 	restoreCoinChrome();
 	$("#view-login").attr("style", s == "login" ? "display: block" : "display: none");
 	$("#view-status").attr("style", s == "status" ? "display: block" : "display: none");
+	$("#view-paused").attr("style", s == "paused" ? "display: block" : "display: none");
 	$("#ratesSection").attr("style", "display: block");
 	$("#saveVoucherButton").attr('data-save-type', s == "status" ? "extend" : "purchase");
 	if (bootDone && s == "status" && window.__validityFor != voucher) {
@@ -2893,19 +3016,21 @@ function resumeSession() {
 		d.resolve();
 		return d.promise();
 	}
-	// The login page PAUSE just opened. Show the prompt once -- pause() parked it
-	// unscoped, because the scoped pause flag may not be readable yet -- and put
-	// the code it parked back in the box. Nothing is submitted: the customer
-	// taps CONNECT when they are ready.
+	// First visit after a pause ran out at the original valid-until time. The
+	// scheduler deleted the router record and with it the pause marker; the
+	// local pause flag is the only witness. Show the Expired toast once and
+	// clear the flag, so later reloads are a plain login page.
 	try {
-		if (getSessionValue("__jfPauseToast") == "1") {
-			removeSessionValue("__jfPauseToast");
-			var parked = String(getSessionValue("__jfPauseCode") || "");
-			if (parked) {
-				voucher = parked;
-				try { prefillVoucherBox(parked); } catch (e) {}
-			}
-			try { $.toast({ title: 'Session paused', content: "Tap CONNECT again to continue with your remaining time", type: 'info', delay: 9000 }); } catch (e) {}
+		if (window.__pauseExpired) {
+			window.__pauseExpired = false;
+			var dead = "";
+			try { dead = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+			if (!dead) { try { dead = getActiveVoucher() || voucher || ""; } catch (e) {} }
+			removePausedFlag();
+			try { removeActiveVoucher(); } catch (e) {}
+			voucher = "";
+			if (dead) { try { prefillVoucherBox(dead); } catch (e) {} }
+			try { $.toast({ title: 'Expired', content: (dead ? ("Your " + dead + " time has all been used") : "This code has used up all its time"), type: 'error', delay: 5000 }); } catch (e) {}
 			d.resolve();
 			return d.promise();
 		}
@@ -2917,11 +3042,9 @@ function resumeSession() {
 			return d.promise();
 		}
 	} catch (e) {}
-	// A paused session seen from the login page: a reload, a new tab, or coming
-	// back later. The hold (unscoped) and the scoped flag both keep this branch
-	// -- no auto-login -- until a login lands on the status view, which clears
-	// them. The prompt is NOT repeated here: it belongs to the pause itself and
-	// fired on every reload before.
+	// Fallback when a pause marker could not be written but the normal session
+	// record is still there: keep the page from auto-connecting the session the
+	// customer deliberately stopped, and put the code back in the box.
 	var pauseHeld = false;
 	try { pauseHeld = (getSessionValue("__jfPauseHold") == "1"); } catch (e) {}
 	if (getPausedFlag() == "1" || pauseHeld) {
@@ -2940,6 +3063,17 @@ function resumeSession() {
 		.done(function (data) {
 			// Split on the LAST "#", member names may contain "#",
 			var str = String(data);
+			// A pause marker that landed after the boot probe (or in preview):
+			// switch to the paused screen instead of ever auto-logging in.
+			var latePause = parsePauseMarker(str);
+			if (latePause) {
+				try {
+					window.__pauseMarker = latePause;
+					render("paused");
+				} catch (e) {}
+				d.resolve();
+				return;
+			}
 			// A missing /data/<mac>.txt is not a 404 on the hotspot: it serves
 			// the login page instead, so "the record" can be a whole HTML
 			// document. That is not a spent code, and deleting the code this
@@ -3698,9 +3832,28 @@ function newLogin() {
 	location.reload();
 }
 
-// Pause. There is no paused screen any more: PAUSE ends the router session and
-// lands on the login page, where resumeSession() puts the code back in the box
-// and toasts "tap CONNECT again".
+// Pause. PAUSE ends the router session; OnLogout rewrites this phone's record
+// to "<code>#paused#<valid-until>", and the login page opened here restores
+// the paused screen from that router marker, even days later.
+
+function resumePaused() {
+	var m = window.__pauseMarker || null;
+	var vc = (m && m.code) || voucher || getActiveVoucher() || "";
+	if (!vc) {
+		try { vc = String($("#voucherInput").val() || ""); } catch (e) {}
+	}
+	if (!vc) {
+		try { render("login"); } catch (e) {}
+		return;
+	}
+	voucher = vc;
+	try { window.currentVoucher = vc; } catch (e) {}
+	try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
+	try { prefillVoucherBox(vc); } catch (e) {}
+	try { var rb = document.getElementById("resumeBtn"); if (rb) { rb.disabled = true; } } catch (e) {}
+	try { setSessionValue("__resumePending", "1"); } catch (e) {}
+	try { doLogin(); } catch (e) { try { location.reload(); } catch (e2) {} }
+}
 
 function pause() {
 	// A member session has no code to prefill and the login page's CONNECT
@@ -3724,7 +3877,6 @@ function pause() {
 		try {
 			setSessionValue("__jfPauseCode", String(vc || ""));
 			setSessionValue("__jfPauseHold", "1");
-			setSessionValue("__jfPauseToast", "1");
 		} catch (e) {}
 	}
 	// A coin session must not outlive the pause. Left running, the poll keeps
@@ -3762,7 +3914,8 @@ function pause() {
 	// the "you are logged out" page and reloading /status while the session is
 	// up would just come back here, so the login page is opened directly once
 	// the logout has been answered (or after a timeout, so a dead router cannot
-	// strand the customer on a silent status page).
+	// strand the customer on a silent status page). OnLogout writes the pause
+	// marker during that logout; the login page reads it back.
 	var pausedOut = false;
 	var goLogin = function () {
 		if (pausedOut) { return; }

@@ -98,6 +98,58 @@
   } on-error={};
 }
 
+# --- # Paused record: put the normal record back ---
+# PAUSE rewrites data/<mac>.txt to "<code>#paused#<valid-until>". The login
+# that resumes it must clear that marker before the status page loads. The
+# scheduler was left alone by OnLogout; if it was deleted by hand while
+# paused, rebuild it from the valid-until time the marker kept.
+:local jfPaused false;
+:local jfPausedUntil "";
+:if ([:len [/file find name=$jfFile]]>0) do={
+  :do {
+    :local jfRecNow [/file get $jfFile contents];
+    :local jfPre ($user . "#paused#");
+    :if ([:find $jfRecNow $jfPre]=0) do={
+      :set jfPaused true;
+      :set jfPausedUntil [:pick $jfRecNow [:len $jfPre] [:len $jfRecNow]];
+    };
+  } on-error={};
+};
+:if ($jfPaused) do={
+  :set jfOwn true;
+  :if ([/system scheduler find name=$user]="") do={
+    :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={
+      :local jfSp [:find $jfPausedUntil " "];
+      :if ($jfSp>0) do={
+        :local jfD [:pick $jfPausedUntil 0 $jfSp];
+        :local jfT [:pick $jfPausedUntil ($jfSp+1) [:len $jfPausedUntil]];
+        # ROS7 records "2026-11-30" (complete), ROS6 records "nov/30" (no year).
+        :if ([:len $jfD]<8) do={
+          :local jfNow [/system clock get date];
+          :local jfY [:pick $jfNow 0 4];
+          :if ([:len $jfNow]>10) do={ :set jfY [:pick $jfNow 7 11] };
+          :local jfOrd "jan feb mar apr may jun jul aug sep oct nov dec";
+          :local jfPosD [:find $jfOrd [:pick $jfD 0 3]];
+          :local jfPosN [:find $jfOrd [:pick $jfNow 0 3]];
+          :if (($jfPosD<$jfPosN) and ((((44-$jfPosN)/4)+($jfPosD/4))<=3)) do={ :set jfY ([:tonum $jfY]+1) };
+          :set jfD ($jfD . "/" . $jfY);
+        };
+        :do {
+          /system scheduler add name="$user" start-date=$jfD start-time=$jfT \
+            disable=no policy=ftp,read,write on-event=$jfEvent
+        } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler rebuild failed") };
+      };
+    };
+  };
+  :if ([/system scheduler find name=$user]!="") do={
+    :do { /file set "$jfFile" contents=($user . "#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
+    :log info ("On-Login(" . $user . "): resumed paused session");
+  } else={
+    :do { /file set "$jfFile" contents=($user . "#none") } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
+    :log info ("On-Login(" . $user . "): resumed paused session [none]");
+  };
+};
+
 # --- # Scheduler exists but its record is gone or wrong: rewrite it ---
 # data/<mac>.txt can be deleted by hand, or lost to a failed write. The
 # scheduler is still the authority, so put its next-run back without touching
@@ -125,7 +177,7 @@
 # (interval defaults to 0s -> it runs once) is set on that same date and time.
 # Only the record that belongs to this code is trusted: a phone can still hold
 # a neighbour's file.
-:if (([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]>0)) do={
+:if (([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]>0) and (!$jfPaused)) do={
   :do {
     :local jfRec [/file get "$jfFile" contents];
     :local jfH [:find $jfRec "#"];

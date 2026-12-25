@@ -677,7 +677,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
    Lives here (not in portal.html) so the thin router shells get it too.
    Kept large on purpose (132px): on a phone it is the biggest tap target on
    screen and the only thing that says "this hotspot takes coins". Coin cues:
-   milled dashed rim, engraved lettering, a one-shot light shimmer
+   spinning milled dashed rim (.coin-rim), engraved lettering, a looping light shimmer
    (::before, clipped by its own radius) and perpetual ripple rings
    expanding outward from the rim (::after border ring + a synced soft
    spread layer on the button's box-shadow, which therefore owns the shadow
@@ -701,8 +701,10 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     margin: 20px auto 16px auto;
     padding: 0;
     border-radius: 50%;
-    /* Milled/reeded coin edge: the dashes read as the ridges around a coin. */
-    border: 5px dashed #8a5a00;
+    /* Milled/reeded coin edge: the dashes live on .coin-rim so they can spin
+       like a wheel without turning the lettering. Transparent border keeps
+       the same layout space. */
+    border: 5px solid transparent;
     background: radial-gradient(circle at 35% 30%, #fff3b0 0%, #ffd54a 38%, #f5a623 62%, #c17900 86%, #9c6100 100%);
     color: #6d4c00;
     font-family: inherit;
@@ -721,14 +723,25 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     transform: translateY(4px);
     box-shadow: 0 2px 0 #7c5a00, 0 4px 10px rgba(0, 0, 0, .5);
 }
+/* Milled edge on its own layer, so only the dashes rotate. */
+#insertBtn .coin-rim {
+    position: absolute;
+    inset: -5px;
+    border-radius: 50%;
+    border: 5px dashed #8a5a00;
+    z-index: 1;
+    pointer-events: none;
+    -webkit-animation: coinSpin 9s linear infinite;
+    animation: coinSpin 9s linear infinite;
+}
 #insertBtn::before {
     content: "";
     position: absolute;
     inset: 0;
     border-radius: 50%;
     background: conic-gradient(transparent 0deg, rgba(255, 255, 255, .5) 45deg, transparent 105deg, transparent 215deg, rgba(255, 255, 255, .22) 250deg, transparent 305deg);
-    -webkit-animation: coinSpin 5.2s linear 2;
-    animation: coinSpin 5.2s linear 2;
+    -webkit-animation: coinSpin 5.2s linear infinite;
+    animation: coinSpin 5.2s linear infinite;
     pointer-events: none;
 }
 @-webkit-keyframes coinSpin {
@@ -774,7 +787,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 #insertBtn.vendo-down {
     filter: grayscale(.55) brightness(.75);
 }
-#insertBtn.vendo-down, #insertBtn.vendo-down::after {
+#insertBtn.vendo-down, #insertBtn.vendo-down::after, #insertBtn.vendo-down .coin-rim {
     animation-play-state: paused;
 }
 #insertBtn.vendo-down::after { opacity: 0; }
@@ -809,7 +822,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 
 /* 4) Hairline rule: drawn by .hero::below so it tints with the halo
    (gold live, red on login + paused) instead of being fixed gold. */
-#view-login .hero, #view-status .hero {
+#view-login .hero, #view-status .hero, #view-paused .hero {
     padding-top: 14px;
     border-radius: 0 0 12px 12px;
 }
@@ -1179,7 +1192,7 @@ hr.foot-hr {
 /* Motion + keyboard: kill infinite coin animations for vestibular safety,
    keep a visible focus ring on the coin button for keyboard users. */
 @media (prefers-reduced-motion: reduce) {
-	#insertBtn, #insertBtn::before, #insertBtn::after, .spinner-ring, .progress-bar-animated, #remainTime.time-low, .vshake, body.coin-focus #coinPanel, body.haze-in .hero::before, body.haze-in .brandmark, body.haze-in [id^="view-"], body.haze-in .footer, .tbox .tnum.tick, .tbox .tnum.roll { animation: none !important; }
+	#insertBtn, #insertBtn::before, #insertBtn::after, #insertBtn .coin-rim, .spinner-ring, .progress-bar-animated, #remainTime.time-low, .vshake, body.coin-focus #coinPanel, body.haze-in .hero::before, body.haze-in .brandmark, body.haze-in [id^="view-"], body.haze-in .footer, .tbox .tnum.tick, .tbox .tnum.roll { animation: none !important; }
 	/* With the ripple animation gone the ring would sit static around the
 	   coin; hide it instead. */
 	#insertBtn::after { opacity: 0 !important; }
@@ -1226,6 +1239,21 @@ body.haze-in .footer { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) 280m
    always wins: it is the live card, so the outer rule stands down. */
 body.coin-focus #view-login > .hero::before,
 body.coin-focus #view-status > .hero::before { content: none; }
+
+.pausenote {
+    margin: 10px 0 2px 0;
+    padding: 10px 12px;
+    border: 1px solid #3a4756;
+    border-radius: 10px;
+    background-color: rgba(255, 255, 255, 0.04);
+    color: #dcdde1;
+    font-size: 13px;
+    line-height: 1.5;
+    text-align: center;
+}
+.pausenote b {
+    color: #fff;
+}
 /* With the page line stood down, the panel's own line becomes THE line, so
    it takes the gold buy-signal instead of the view's red. The fade rides the
    same 2.2s hazeIn so the line and the wash arrive together. */
