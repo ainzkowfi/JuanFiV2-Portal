@@ -5,5 +5,44 @@
   # Only act if a validity scheduler exists (no-expiry codes have none).
   :if ([:len [/system scheduler find name="$user"]]>0) do={
     :do { /system scheduler set [find name="$user"] interval=5s start-date=[/system clock get date] start-time=($jfNow + 5s) } on-error={ :log warning ("On-Logout(" . $user . "): scheduler timeout set failed") };
-  }
+  };
+}
+
+# PAUSE: the portal's logout link ends the session with cause "user logout".
+# Rewrite this phone's record as "<code>#paused#<valid-until>" so the login
+# page can show the paused screen. The validity scheduler is not touched; its
+# event deletes the whole record when the code reaches its valid-until time.
+# Member logins have no record under the account name, so they are skipped.
+:if ($cause="user logout") do={
+  :local HSFilePath "";
+  :foreach jfCand in={"flash/hotspot"; "hotspot"} do={
+    :if ($HSFilePath = "") do={
+      :if ([/file find name=($jfCand . "/login.html")] != "") do={ :set HSFilePath $jfCand };
+    };
+  };
+  :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
+  :local jfMac "";
+  :local mac $"mac-address";
+  :for i from=0 to=([:len $mac] - 1) do={
+    :local chr [:pick $mac $i]
+    :if ($chr = ":") do={ :set $chr "" }
+    :set jfMac ($jfMac . $chr)
+  };
+  :local jfFile ($HSFilePath . "/data/" . $jfMac . ".txt");
+  :if ([:len [/file find name=$jfFile]]>0) do={
+    :local jfOurs false;
+    :do {
+      :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOurs true };
+    } on-error={};
+    :if ($jfOurs) do={
+      :local jfUntil "none";
+      :if ([:len [/system scheduler find name=$user]]>0) do={
+        :do { :set jfUntil [/system scheduler get $user next-run] } on-error={};
+      };
+      :do {
+        /file set "$jfFile" contents=($user . "#paused#" . $jfUntil);
+        :log info ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "]");
+      } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed") };
+    };
+  };
 }

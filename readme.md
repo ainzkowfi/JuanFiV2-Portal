@@ -133,11 +133,15 @@ that as in use ("pause it there or wait 30s") instead of logging in and
 splitting the remaining time across two phones. PAUSE on the status page ends
 the session, so the code is free for the next device.
 
-PAUSE has no screen of its own. It ends the router session and opens the login
-page with the code back in the voucher box and a one-time toast asking for
-CONNECT again. The pause marker stays set until a login reaches the status page,
-so the login page never auto-connects a session the customer deliberately
-stopped; a later reload puts the code back without repeating the toast.
+PAUSE ends the router session. `OnLogout.txt` rewrites this phone's
+`data/<mac>.txt` record to `<code>#paused#<valid-until>`; the validity scheduler
+is not moved. Any browser on that phone then opens the paused screen from that
+marker, even days later. RESUME logs in with the stored code and `OnLogin.txt`
+puts the normal record back. When the original valid-until time passes while
+paused, the scheduler event deletes the data file and the marker. The first
+visit after that shows the login page with the Expired toast once, then clears
+the local pause flag. Because the voucher user is kept, a later login attempt
+with the old code still shows the Expired toast from RouterOS.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:

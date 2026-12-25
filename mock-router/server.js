@@ -13,7 +13,8 @@
 //   /login, /portal/done   hotspot login (http-chap when the page offered it)
 //   /logout, /portal/logout
 //   /status                status page when logged in, login page when not
-//   /data/<mac>.txt        "$user#$validUntil", written on login, removed on expiry
+//   /data/<mac>.txt        "$user#$validUntil" on login, "$user#paused#$validUntil"
+//                          on pause, removed on expiry
 //   /data/site-id.txt      the site id from state.json
 //   /settings.json         hotspot/settings.json with the vendo IP pointed here
 //   /getRates /topUp /checkCoin /useVoucher /convertVoucher /cancelTopUp
@@ -650,9 +651,23 @@ const server = http.createServer(function (req, res) {
   }
 
   if ((p === "/logout" || p === "/portal/logout") && (method === "GET" || method === "POST")) {
+    const s = sessions.get(mac);
+    // A user logout is PAUSE: OnLogout rewrites this phone's record to
+    // "code#paused#valid-until" and leaves the scheduler alone. Member logins
+    // have no record under the account name, so the sim writes nothing there.
+    if (s) {
+      const sch = state.schedulers[s.user];
+      const out = routeros.onLogout({
+        cause: "user logout",
+        user: s.user,
+        hasScheduler: !!sch,
+        schedulerStartedAtMs: sch ? sch.startedAt : undefined,
+        schedulerIntervalMin: sch ? sch.intervalMin : undefined,
+        fileContents: readDataFile(mac)
+      });
+      if (out.contents) { writeDataFile(mac, out.contents); }
+    }
     sessions.delete(mac);
-    // The session file is left behind on purpose: OnLogout only nudges the
-    // validity scheduler, and the file is what RESUME reads.
     return redirect(res, "/login");
   }
 

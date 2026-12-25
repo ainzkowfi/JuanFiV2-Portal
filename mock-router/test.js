@@ -237,12 +237,51 @@ function simulatorChecks() {
   check("a wiped code with a long limit creates no scheduler",
     wipedBig.scheduler === null, wipedBig.reason);
 
-  eq("logout by the customer does not touch the scheduler",
-    sim.onLogout({ cause: "user logout", hasScheduler: true }).rescheduleSecs, null);
+  const pauseOut = sim.onLogout({
+    cause: "user logout", user: "VC111111", hasScheduler: true,
+    schedulerStartedAtMs: now, schedulerIntervalMin: 60,
+    fileContents: "VC111111#" + sim.formatRosTime(now + 60 * 60000)
+  });
+  eq("logout by the customer does not touch the scheduler", pauseOut.rescheduleSecs, null);
+  eq("logout by the customer writes the pause marker", pauseOut.contents,
+    "VC111111#paused#" + sim.formatRosTime(now + 60 * 60000));
+  const memberOut = sim.onLogout({
+    cause: "user logout", user: "member1", hasScheduler: false, fileContents: null
+  });
+  eq("a member logout writes no pause marker", memberOut.contents, null);
   eq("session timeout nudges the scheduler 5s out",
     sim.onLogout({ cause: "session timeout", hasScheduler: true }).rescheduleSecs, 5);
   eq("session timeout with no scheduler does nothing",
     sim.onLogout({ cause: "session timeout", hasScheduler: false }).rescheduleSecs, null);
+
+  const pausedResume = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    hasScheduler: true, schedulerIntervalMin: 60,
+    schedulerStartedAtMs: now - 10 * 60000,
+    fileContents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000), nowMs: now
+  });
+  eq("resuming a paused session puts the normal record back", pausedResume.contents,
+    "VC111111#" + sim.formatRosTime(now + 50 * 60000));
+  check("resuming a paused session leaves the scheduler alone",
+    pausedResume.scheduler === null, pausedResume.reason);
+
+  const pausedRebuild = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC111111#paused#" + sim.formatRosTime(now + 30 * 60000), nowMs: now
+  });
+  check("a paused session whose scheduler was deleted rebuilds it",
+    pausedRebuild.scheduler && pausedRebuild.scheduler.create, pausedRebuild.reason);
+  eq("the paused rebuild keeps the recorded expiry",
+    pausedRebuild.scheduler && pausedRebuild.scheduler.intervalMin, 30);
+  eq("the paused rebuild rewrites the record as normal", pausedRebuild.contents,
+    "VC111111#" + sim.formatRosTime(now + 30 * 60000));
+
+  const pausedNone = sim.onLogin({
+    user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC222222#paused#none", nowMs: now
+  });
+  eq("resuming a no-expiry paused session writes none", pausedNone.contents, "VC222222#none");
+  check("no-expiry paused resume creates no scheduler", pausedNone.scheduler === null);
 
   eq("comment uptime 1d", sim.parseUptime("1d"), 1440);
   eq("comment uptime none", sim.parseUptime("none"), 0);
@@ -285,14 +324,33 @@ async function scenarios() {
   eq("mock/session exposes the same file", sess.file, firstFile);
   check("the first session created a scheduler", !!sess.scheduler, r.body);
 
-  // Logout keeps the file: that is what RESUME reads, and the code stays
-  // usable because the scheduler removes nothing here.
+  // Logout is PAUSE: OnLogout rewrites the record as a pause marker and the
+  // scheduler stays where it was, so the original valid-until still ends it.
   r = await request("POST", "/logout");
   eq("logout redirects to login", r.status, 302);
   r = await request("GET", "/status");
   check("logged-out status serves the login page",
     r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
-  eq("logout keeps the session file", dataFile(mac), firstFile);
+  const pausedFile = dataFile(mac);
+  eq("logout writes the pause marker", pausedFile,
+    "VC123456#paused#" + firstFile.split("#").pop());
+  const pauseState = await state();
+  eq("logout leaves the scheduler as it was",
+    pauseState.schedulers.VC123456.intervalMin, 60);
+
+  // RESUME before valid-until: login puts the normal record back.
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("resuming a paused session reaches status", r.headers.location, "/status");
+  check("resume puts the normal record back",
+    /^VC123456#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(dataFile(mac) || ""), dataFile(mac));
+  const resumedFile = dataFile(mac);
+  await request("POST", "/logout");
+  check("a second pause writes the marker again",
+    (dataFile(mac) || "").indexOf("VC123456#paused#") === 0, dataFile(mac));
+  check("the paused record kept the same expiry",
+    dataFile(mac) === "VC123456#paused#" + resumedFile.split("#").pop(), dataFile(mac));
 
   // Accidental deletion: the scheduler is still there and the next login
   // rebuilds the record without adding time or growing the user list.

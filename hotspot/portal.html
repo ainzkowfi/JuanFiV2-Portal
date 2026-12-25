@@ -125,7 +125,7 @@
 
 	<div id="view-login">
 		<div class="hero">
-			<button type="button" id="insertBtn" aria-label="Insert coin" onclick="insertBtnAction(); return false"><span class="coin-peso">₱</span><span class="coin-label">INSERT COIN</span></button>
+			<button type="button" id="insertBtn" aria-label="Insert coin" onclick="insertBtnAction(); return false"><span class="coin-rim" aria-hidden="true"></span><span class="coin-peso">₱</span><span class="coin-label">INSERT COIN</span></button>
 			<div id="coinSlot-login"></div>
 		</div>
 
@@ -172,6 +172,20 @@
 			</div>
 		</div>
 		</div>
+	</div>
+
+	<div id="view-paused" style="display: none">
+		<div class="hero">
+			<h2 class="sub">Paused</h2>
+			<div class="vouchline">Voucher <span id="pausedVoucher">-</span></div>
+			<div class="vouchline">Time left <span id="pausedValidUntil">-</span></div>
+		</div>
+
+		<div class="btnrow">
+			<button type="button" id="resumeBtn" onClick="resumePaused(); return false" class="btn btn-info" style="display: block; width: 100%;">RESUME SESSION</button>
+		</div>
+
+		<div class="pausenote">Time is <b>paused</b>. Feel free to turn off Wi-Fi and close this browser. Tap <b>RESUME SESSION</b> to continue.</div>
 	</div>
 
 	<div id="view-status" style="display: none">
@@ -271,6 +285,7 @@
 			<a class="footer-social" id="footerSocial" style="display:none" target="_blank" rel="noopener noreferrer"><span class="sico" id="socialIco" aria-hidden="true"></span><span id="socialLabel"></span></a>
 			<span class="brand-sub" id="footCopy" style="font-size:10px;opacity:.45;">&copy; <span id="footYear"></span></span>
 			<span class="brand-sub" id="siteTag" style="font-size:10px;opacity:.45;"></span>
+			<span class="brand-sub" id="ifaceTag" style="font-size:10px;opacity:.45;"></span>
 			<span class="brand-sub" id="portalVer" style="font-size:10px;opacity:.45;"></span>
 		</div>
 	</footer>
