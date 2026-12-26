@@ -131,6 +131,8 @@ checkExpr("login shell marker counts as the router portal",
   "isRouterPortalHtml('<html>IAMNOTLOGINSTRINGPLEASEDONTREMOVE</html>')");
 checkExpr("status shell with both markers counts as the router portal",
   "isRouterPortalHtml('<title>Voucher Hotspot - Status</title><span id=\"curV\">VC1</span>')");
+checkExpr("portal.html markup counts as the router portal",
+  "isRouterPortalHtml('<div id=\"view-paused\"></div><script src=\"assets/js/core.js?v=1\"></script>')");
 checkExpr("a random HTTP 200 page is not the router portal",
   "!isRouterPortalHtml('<html><title>Private Wi-Fi</title><body>Login</body></html>')");
 checkExpr("the status title alone is not enough",

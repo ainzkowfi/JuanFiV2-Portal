@@ -174,12 +174,16 @@ PAUSE ends the router session. RouterOS reports a customer logout with
 `"user logout"` spelling). `OnLogout.txt` finds the record whose content starts
 with `<code>#` and rewrites it to `<code>#paused#<valid-until>` (or
 `<code>#paused#none` for an unlimited account); the validity scheduler is not
-moved. Any browser on that phone then opens the paused screen from that
-marker, even days later. RESUME logs in with the stored code and `OnLogin.txt`
-puts the normal record back. `OnLogin.txt` scans every data file for this
-code's marker, so a resume on another access point (new MAC) still works, and
-it removes the old MAC's record after the new one is written. The old access
-point then no longer shows a stale paused screen. When the original
+moved. `OnLogout.txt` also writes `data/paused-<code>.txt` (index file). The browser
+reads that file by the stored voucher code, so the paused screen shows on
+every access point even when the phone gets a new MAC on each AP. Any browser
+on that phone then opens the paused screen from that marker, even days later.
+RESUME logs in with the stored code and `OnLogin.txt` puts the normal record
+back. `OnLogin.txt` scans every data file for this code's marker, so a resume
+on another access point (new MAC) still works; it creates the new MAC's data
+file, points the scheduler cleanup event at it, and removes the old MAC's
+record and the per-code index file after the new one is written. The old
+access point then no longer shows a stale paused screen. When the original
 valid-until time passes while paused, the scheduler event deletes the data
 file and the marker. The first visit after that shows the login page with the
 Expired toast once, then clears the local pause flag. Because the voucher user
@@ -192,7 +196,7 @@ changed in another tab, browser or access point, the page reloads into the
 current view. A failed RESUME now shows the login error (for example "In use")
 instead of hiding it behind the paused screen.
 
-The portal also checks that its own router answers `/status` every few seconds.
+The portal also fetches its own `/portal.html` from the router every few seconds. It checks that the answer is this portal, not a random page.
 If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
 to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
 unlocks by itself when the router answers again.
@@ -205,12 +209,11 @@ sitting in the voucher field.
 
 Login history is one list for both: successful member logins are recorded as
 tagged entries (with a MEMBER badge) and tapping one fills the member form
-instead of the voucher box. Member passwords are saved only when the customer
-ticks **Remember member passwords** in the history view (off by default;
-turning it off scrubs the saved ones), and they live on this device only,
-under the same 90-day prune as voucher codes. The history view also holds the
-saved-codes list (pin a code with **Save**) -- it replaces the old separate
-voucher-bank overlay.
+instead of the voucher box. Tapping a voucher code in the history fills the
+voucher box and submits it to log in. Member passwords are saved only when the
+customer ticks **Remember member passwords** in the history view (off by
+default; turning it off scrubs the saved ones), and they live on this device
+only, under the same 90-day prune as voucher codes.
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints

@@ -12,12 +12,10 @@
     <meta http-equiv="expires" content="-1">
     <link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Internet hotspot - Error</title>
-    <link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-    <link rel="stylesheet" href="assets/css/core.css?v=b4774baa">
-    <link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
-    <!-- ponytail: this page's .ie-fixMinHeight / .main / .wrap / .info were
-         defined in no stylesheet in the repo, so the error page rendered
-         unstyled. These four rules are what it actually needs. -->
+    <link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
+    <link rel="stylesheet" href="assets/css/core.css?v=fcb0262c">
+    <link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
+    
     <style>
         body { color: #fff; background-color: #3d4044; }
         .ie-fixMinHeight { min-height: 100dvh; }
@@ -49,21 +47,14 @@
         <div class="main">
             <div class="wrap">
                 <h1>Hotspot error: <span id="errMsg" role="alert" aria-live="polite"></span></h1>
-                <!-- RouterOS escapes nothing in $(error), and errors.txt can
-                     embed $(error-orig) from a RADIUS reply, so -esc
-                     percent-encodes < > " & and the script fills the visible
-                     span with the decoded text. -->
+                
                 <span id="errRaw" style="display:none">$(error-esc)</span>
                 <a id="loginLink" class="btn btn-info error-back" href="login">BACK TO LOGIN</a>
                 <span id="loginDst" style="display:none">$(link-login)</span>
             </div>
         </div>
     </div>
-    <script>
-        // $(error) is percent-encoded by $(error-esc); decode it into the
-        // visible span. The login URL is set from span text after a scheme
-        // check.
-        try {
+    <script>try {
             var raw = document.getElementById("errRaw").textContent || "";
             try { raw = decodeURIComponent(raw); } catch (x) { }
             document.getElementById("errMsg").textContent = raw;
@@ -72,7 +63,7 @@
             var u = document.getElementById("loginDst").textContent || "login";
             document.getElementById("loginLink").href = /^(https?:\/\/|\/)/.test(u) ? u : "login";
         } catch (e) {}
-    </script>
+</script>
 </body>
 
 </html>

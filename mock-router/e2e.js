@@ -304,18 +304,15 @@ async function main() {
     await page.eval("closeDiag(); true");
     eq("diagnostics closes", await page.eval("document.getElementById('view-diag').style.display"), "none");
 
-    // H. Unified history: one view, save button pins a code, row fills the box.
+    // H. History: one clean list, tapping a code fills the box and logs in.
     await page.eval("showHistoryView(); true");
     eq("history view opens", await page.eval("document.getElementById('view-history').style.display"), "block");
     eq("the old bank overlay is gone", await page.eval("!!document.getElementById('view-bank')"), false);
     check("a history row is listed", await page.waitFor("document.querySelectorAll('#vhistFull .vhist-row').length > 0", 5000));
-    check("voucher rows carry a save button", await page.waitFor("document.querySelectorAll('#vhistFull .vhist-save').length > 0", 5000));
-    eq("save button clicked", await page.eval("(function(){var b=document.querySelector('#vhistFull .vhist-save'); if(!b){return false;} b.click(); return true;})()"), true);
-    check("saving adds the Saved codes section",
-      await page.eval("(document.getElementById('vhistFull').textContent||'').indexOf('Saved codes') >= 0"));
+    eq("history rows have no save button", await page.eval("document.querySelectorAll('#vhistFull .vhist-save').length"), 0);
+    ctl.loginPosts = 0;
     await page.eval("(function(){var r=document.querySelector('#vhistFull .vhist-row'); r.click(); return true;})()");
-    check("picking a row fills the voucher box",
-      await page.eval("(document.getElementById('voucherInput').value||'').length > 0"));
+    check("tapping a history code logs in", await page.waitFor("location.pathname === '/status'", 12000));
 
     cdp.close();
   } finally {

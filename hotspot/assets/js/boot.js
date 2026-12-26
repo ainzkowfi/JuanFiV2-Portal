@@ -1,16 +1,9 @@
-// Thin-shell loader: the router files (login/status.html) carry only
-// client vars + this script. Everything else lives in portal.html, which is
-// fetched, injected into #app, and executed in document order.
-// No fetch/Promise dependency: old captive-portal browsers fall back to XHR
-// and callback-chained script injection instead of sticking on the loader.
 (function () {
   function fail(msg) {
     var bt = document.getElementById("bootText");
     if (!bt) { return; }
     bt.textContent = msg || "Failed to load portal. Please reload.";
-    // portal.html's own RETRY button never runs when portal.html or core.js
-    // is what failed, so without one here every partial file-set failure is a
-    // dead-end spinner with no way forward.
+
     var host = bt.parentNode;
     if (!host || host.getElementsByClassName("boot-retry").length) { return; }
     var rb = document.createElement("button");
@@ -21,9 +14,7 @@
     host.appendChild(rb);
   }
   function checkLibs() {
-    // portal.html order guarantees jQuery before core.js; a 404 on either
-    // leaves $ undefined and every coin/session flow throws. Fail loud
-    // with a retry instead of revealing a dead page.
+
     if (typeof window.jQuery === "undefined") {
       fail("jQuery failed to load.");
       return false;
@@ -34,42 +25,52 @@
     }
     return true;
   }
-  function injectScripts(scripts, i) {
-    if (i >= scripts.length) { checkLibs(); return; }
-    var s = scripts[i];
-    var el = document.createElement("script");
-    function next() { injectScripts(scripts, i + 1); }
-    if (s.src) {
-      el.src = s.src;
+  function injectScripts(scripts) {
+    var externals = [];
+    var inlines = [];
+    for (var i = 0; i < scripts.length; i++) {
+      var s = scripts[i];
+      if (s.src) { externals.push(s.src); }
+      else { inlines.push(s.textContent); }
+    }
+    function runInlines() {
+      for (var j = 0; j < inlines.length; j++) {
+        var t = document.createElement("script");
+        t.text = inlines[j];
+        document.body.appendChild(t);
+      }
+    }
+    if (!externals.length) { runInlines(); checkLibs(); return; }
+    var remaining = externals.length;
+    function next() {
+      remaining--;
+      if (remaining <= 0) { runInlines(); checkLibs(); }
+    }
+    for (var k = 0; k < externals.length; k++) {
+      var el = document.createElement("script");
+      el.src = externals[k];
+      try { el.async = false; } catch (e) {}
       el.onload = next;
       el.onerror = next;
       document.body.appendChild(el);
-    } else {
-      el.text = s.textContent;
-      document.body.appendChild(el);
-      next();
     }
   }
   function inject(html) {
     var doc = new DOMParser().parseFromString(html, "text/html");
     var app = doc.getElementById("app");
     if (!app) { fail("Portal page is empty."); return; }
-    // The live #app, not the parsed one. Shells load boot.js last so the body
-    // is parsed, but the guard keeps a too-early run from throwing.
+
     var host = document.getElementById("app");
     if (!host) { fail("Portal page is empty."); return; }
     host.innerHTML = app.innerHTML;
-    injectScripts(Array.prototype.slice.call(doc.querySelectorAll("script")), 0);
+    injectScripts(Array.prototype.slice.call(doc.querySelectorAll("script")));
   }
-  // status 0 is NOT success (file:// false positive / dead radio): the
-  // portal is always served over http by the router, so demand 200.
+
   if (window.fetch) {
     var done = false;
     setTimeout(function () { if (!done) { done = true; fail("Portal is taking too long."); } }, 10000);
-  // Default cache (no no-store): portal.html revalidates via HTTP cache.
-  // tools/deploy.js stamps this token from portal.html's hash, so it changes
-  // exactly when the page does.
-    fetch("portal.html?v=88d3a411").then(function (r) {
+
+    fetch("portal.html?v=6ae1b5e7").then(function (r) {
       if (done) { return null; }
       done = true;
       if (!r.ok) { throw 0; }
@@ -81,10 +82,9 @@
       var x = new XMLHttpRequest();
       var done = false;
       function settle(fn) { if (done) { return; } done = true; fn(); }
-      // Same 10s overall deadline the fetch path has: a browser that ignores
-      // x.timeout or throws on the assignment must not spin forever.
+
       setTimeout(function () { settle(function () { fail("Portal is taking too long."); }); }, 10000);
-      x.open("GET", "portal.html?v=88d3a411", true);
+      x.open("GET", "portal.html?v=6ae1b5e7", true);
       try { x.timeout = 8000; } catch (e) {}
       x.onreadystatechange = function () {
         if (x.readyState === 4) {

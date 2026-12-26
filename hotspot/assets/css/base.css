@@ -1,30 +1,3 @@
-/*!
- * base.css, the slice of Bootstrap 4.5.2 this portal actually used.
- *
- * Extracted verbatim from assets/css/bootstrap.min.css and reduced to the rules
- * reachable from the markup. Bootstrap was 160 KB of a 428 KB payload on a
- * metered captive portal; this is the ~4 KB that was live.
- *
- * Do not "improve" these values. They are byte-equivalent to what the router was
- * serving before, so the design does not shift. Anything genuinely new belongs in
- * core.css, not here.
- *
- * Kept:
- *   reboot (box-sizing, element defaults, body, links, headings, lists)
- *   form element resets (label, button, input, select, textarea, fieldset)
- *   .btn + .btn-info/.btn-primary/.btn-success/.btn-danger
- *   .form-control
- *   .progress, .progress-bar, -striped, -animated + keyframes
- *   .table, .table-striped, .table-responsive
- *   .sr-only
- *
- * Dropped as unreferenced by any class in the markup: the grid, cards, modals,
- * dropdowns, navs, badges, alerts, spinners, utilities, .hidden (BS3 name, not in
- * 4.x), .btn-block (all 3 uses carry an inline display/width), and every
- * -sm/-lg breakpoint variant.
- */
-
-/* ---- reboot ---- */
 *,
 ::after,
 ::before { box-sizing: border-box; }
@@ -126,7 +99,6 @@ pre {
 figure { margin: 0 0 1rem; }
 img, svg { vertical-align: middle; border-style: none; }
 
-/* ---- form element resets ---- */
 label {
     display: inline-block;
     margin-bottom: .5rem;
@@ -204,7 +176,6 @@ template { display: none; }
 
 [hidden] { display: none !important; }
 
-/* ---- buttons ---- */
 .btn {
     display: inline-block;
     font-weight: 400;
@@ -228,13 +199,11 @@ template { display: none; }
 .btn:focus { outline: 0; box-shadow: 0 0 0 .2rem rgba(0, 123, 255, .25); }
 .btn:disabled { opacity: .65; }
 
-/* CTA fills darkened for WCAG AA (white 16px labels). */
 .btn-info { color: #fff; background-color: #0e7490; border-color: #0e7490; }
 .btn-primary { color: #fff; background-color: #0056b3; border-color: #0056b3; }
 .btn-success { color: #fff; background-color: #1e7e34; border-color: #1e7e34; }
 .btn-danger { color: #fff; background-color: #c82333; border-color: #c82333; }
 
-/* ---- form controls ---- */
 .form-control {
     display: block;
     width: 100%;
@@ -259,7 +228,6 @@ template { display: none; }
     box-shadow: 0 0 0 .2rem rgba(0, 123, 255, .25);
 }
 
-/* ---- progress ---- */
 .progress {
     display: flex;
     height: 1rem;
@@ -297,15 +265,11 @@ template { display: none; }
     to { background-position: 0 0; }
 }
 
-/* core.css has two reduced-motion blocks of its own, but these base rules are
-   outside them: the bar eased its width and the stripes ran forever for a
-   customer who had asked the phone for less motion. */
 @media (prefers-reduced-motion: reduce) {
     .progress-bar { transition: none !important; }
     .progress-bar-animated { animation: none !important; }
 }
 
-/* ---- tables ---- */
 .table {
     width: 100%;
     margin-bottom: 1rem;
@@ -321,7 +285,6 @@ template { display: none; }
     -webkit-overflow-scrolling: touch;
 }
 
-/* ---- screen-reader-only ---- */
 .sr-only {
     position: absolute;
     width: 1px;

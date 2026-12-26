@@ -1,0 +1,496 @@
+function vendoUrl(path) {
+	var v = String(vendorIpAddress == null ? "" : vendorIpAddress).trim().replace(/\/+$/, "");
+	if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) { v = "http://" + v; }
+	return v + path;
+}
+
+function loadSettings() {
+	var d = $.Deferred();
+	function tryOne(url, next) {
+		try {
+			$.ajax({
+				type: "GET",
+				url: url + "?t=" + new Date().getTime(),
+				dataType: "text",
+				timeout: ROUTER_TIMEOUT,
+				cache: false
+			})
+			.done(function (text) { __settingsText = text; d.resolve(text); })
+			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
+		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
+	}
+
+	tryOne("/settings.local.json", function () {
+		tryOne("/settings.json", function () {
+			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
+		});
+	});
+	return d.promise();
+}
+
+function applySettings(text) {
+	try {
+		var __setJson = null;
+		try {
+
+			__setJson = JSON.parse(String(text || "{}").replace(/^\uFEFF/, ""));
+		} catch (e3) {
+
+			__settingsLoadError = String((e3 && e3.message) || e3);
+		}
+		if (__setJson) {
+		__settingsProblems = validateSettings(__setJson);
+		if (typeof __setJson.isMultiVendo === "boolean") { isMultiVendo = __setJson.isMultiVendo; }
+		if (typeof __setJson.multiVendoOption === "number") { multiVendoOption = __setJson.multiVendoOption; }
+		if (__setJson.multiVendoAddresses instanceof Array) { multiVendoAddresses = __setJson.multiVendoAddresses; }
+		if (typeof __setJson.vendorIpAddress === "string" && __setJson.vendorIpAddress) { vendorIpAddress = __setJson.vendorIpAddress; }
+		if (typeof __setJson.brandHeaderHtml === "string" && __setJson.brandHeaderHtml) { brandHeaderHtml = __setJson.brandHeaderHtml; }
+		if (typeof __setJson.footerSocialUrl === "string" && __setJson.footerSocialUrl) { footerSocialUrl = __setJson.footerSocialUrl; }
+		if (typeof __setJson.footerSocialLabel === "string" && __setJson.footerSocialLabel) { footerSocialLabel = __setJson.footerSocialLabel; }
+		if (typeof __setJson.footerSocialIcon === "string" && __setJson.footerSocialIcon) { footerSocialIcon = __setJson.footerSocialIcon; }
+		if (typeof __setJson.currency === "string" && __setJson.currency) { currencySym = __setJson.currency; }
+		if (typeof __setJson.showMemberSection === "boolean") { showMemberSection = __setJson.showMemberSection; }
+		if (typeof __setJson.showTrialLogin === "boolean") { showTrialLogin = __setJson.showTrialLogin; }
+		if (typeof __setJson.trialNoExtend === "boolean") { trialNoExtend = __setJson.trialNoExtend; }
+		if (typeof __setJson.macAsVoucherCode === "boolean") { macAsVoucherCode = __setJson.macAsVoucherCode; }
+		if (typeof __setJson.showConvertVoucher === "boolean") { showConvertVoucher = __setJson.showConvertVoucher; }
+		}
+	} catch (e) {}
+}
+
+function reportSettingsError() {
+	var broken = !!__settingsLoadError;
+	var problems = __settingsProblems || [];
+	if (!broken && !problems.length) { return; }
+	var msg = broken
+		? "settings.json is not valid JSON, all settings fell back to defaults. " + __settingsLoadError
+		: "settings.json has " + problems.length + " problem(s): " + problems.join("; ");
+	try { if (window.console && console.warn) { console.warn("portal: " + msg); } } catch (e4) {}
+
+	try {
+		$.toast({
+			title: broken ? "Settings not applied" : "Check settings.json",
+			content: broken
+				? "settings.json could not be read, so this portal is using built-in defaults."
+				: "This portal could not use " + problems.length + " setting(s). First: " + problems[0],
+			type: "error",
+			delay: broken ? 9000 : 7000
+		});
+	} catch (e6) {}
+}
+
+function probeCodePauseMarker() {
+	var d = $.Deferred();
+	var codes = pauseCodeCandidates();
+	var idx = 0;
+	function next() {
+		if (idx >= codes.length) { d.resolve(null); return; }
+		var code = codes[idx++];
+		$.ajax({
+			type: "GET",
+			url: "/data/paused-" + encodeURIComponent(code) + ".txt?query=" + new Date().getTime(),
+			timeout: ROUTER_TIMEOUT,
+			dataType: "text"
+		}).done(function (data) {
+			var m = parsePauseMarker(data);
+			if (m) { d.resolve(m); return; }
+			next();
+		}).fail(function () { next(); });
+	}
+	next();
+	return d.promise();
+}
+
+function pauseProbeRetryWanted() {
+	try { if (getPauseMarkerPending()) { return true; } } catch (e) {}
+	try {
+		var v = parseInt(getSessionValue("__logoutPending"), 10);
+		if (isFinite(v) && v > 0) {
+			var age = Math.floor(Date.now() / 1000) - v;
+			if (age >= 0 && age <= 120) { return true; }
+		}
+	} catch (e2) {}
+	return false;
+}
+
+function probePauseState() {
+	var d = $.Deferred();
+	var left = pauseProbeRetryWanted() ? 4 : 0;
+	function once(rem) {
+		function codeCheck(record, unknown) {
+			probeCodePauseMarker().done(function (cm) {
+				if (cm) { d.resolve({ marker: cm, record: true }); return; }
+
+				if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
+				if (unknown) { d.resolve({ marker: null, record: true, unknown: true }); return; }
+				d.resolve({ marker: null, record: !!record });
+			});
+		}
+		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
+			.done(function (data) {
+				var raw = String(data == null ? "" : data).trim();
+				var marker = parsePauseMarker(raw);
+				if (marker) { d.resolve({ marker: marker, record: true }); return; }
+				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
+				codeCheck(looksRecord, false);
+			})
+			.fail(function () {
+				codeCheck(true, true);
+			});
+	}
+	once(left);
+	return d.promise();
+}
+
+function liveSyncBlocked() {
+	try {
+		if (!bootDone || !STATE) { return true; }
+		if (window.__internalNav || window.__pauseActionBusy || window.__liveSyncReloading) { return true; }
+		if (/[?&]state=/.test(location.search || "")) { return true; }
+		if (document.hidden) { return true; }
+		if (typeof insertingCoin !== "undefined" && insertingCoin) { return true; }
+		if (window.__coinInsertLive) { return true; }
+	} catch (e) { return true; }
+	return false;
+}
+
+function livePortalState(cb) {
+	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT, cache: false, dataType: "text" })
+		.done(function (data) {
+			var html = String(data == null ? "" : data);
+			if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") < 0) { cb("status"); return; }
+			var hasErr = false;
+			try {
+				hasErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
+					|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
+			} catch (e) {}
+			if (hasErr) { cb("login"); return; }
+			probePauseState().done(function (res) {
+				var m = res && res.marker;
+				var nowMs = (new Date()).getTime();
+				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
+				if (m && !mExpired) {
+					try { window.__pauseMarker = m; } catch (e) {}
+					cb("paused");
+					return;
+				}
+				cb("login");
+			});
+		})
+		.fail(function () { cb(null); });
+}
+
+function liveSyncCheck(fromWake) {
+	var d = $.Deferred();
+	if (liveSyncBlocked() || window.__liveSyncBusy) { d.resolve(); return d.promise(); }
+	var cur = STATE;
+	if (!cur) { d.resolve(); return d.promise(); }
+
+	if (cur === "login" && !fromWake) { d.resolve(); return d.promise(); }
+	if (cur === "login") {
+		try {
+			var ae = document.activeElement;
+			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "convertVoucherCode")) {
+				d.resolve();
+				return d.promise();
+			}
+		} catch (e) {}
+	}
+	window.__liveSyncBusy = true;
+	var finish = function () { window.__liveSyncBusy = false; d.resolve(); };
+	try {
+		livePortalState(function (next) {
+			try {
+				if (next && next !== cur && !liveSyncBlocked() && STATE === cur) {
+					window.__liveSyncReloading = true;
+					try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); window.__pausedTimer = null; } } catch (e) {}
+					try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
+					window.location.reload();
+				}
+			} catch (e) {}
+			finish();
+		});
+	} catch (e) { finish(); }
+	return d.promise();
+}
+
+function scheduleLiveSync(delay) {
+	try { if (window.__liveSyncTimer) { clearTimeout(window.__liveSyncTimer); } } catch (e) {}
+	window.__liveSyncTimer = setTimeout(function () {
+		window.__liveSyncTimer = null;
+		liveSyncCheck(false).always(function () {
+			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
+		});
+	}, delay);
+}
+
+function startLiveSync() {
+	if (window.__liveSyncStarted) { return; }
+	window.__liveSyncStarted = true;
+	var wake = function () { liveSyncCheck(true); };
+	try {
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake(); } });
+		window.addEventListener("focus", wake);
+		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
+		window.addEventListener("online", wake);
+	} catch (e) {}
+	scheduleLiveSync(4000);
+}
+
+function routerIsBlocked() {
+	return window.__routerOnline !== true;
+}
+
+function routerResponseIsPortal(data) {
+	try { if (typeof isRouterPortalHtml === "function") { return isRouterPortalHtml(data); } } catch (e) {}
+	var s = String(data == null ? "" : data);
+	return s.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0
+		|| (s.indexOf("Voucher Hotspot - Status") >= 0 && s.indexOf('id="curV"') >= 0);
+}
+
+function routerOfflineNotice() {
+	var el = document.getElementById("routerOfflineNotice");
+	if (el) { return el; }
+	el = document.createElement("div");
+	el.id = "routerOfflineNotice";
+	el.setAttribute("role", "status");
+	el.setAttribute("aria-live", "polite");
+	var b = document.createElement("b");
+	b.textContent = "Not connected to the hotspot Wi-Fi";
+	var s = document.createElement("span");
+	s.textContent = "Reconnect to the Wi-Fi to use this portal.";
+	el.appendChild(b);
+	el.appendChild(s);
+	try { document.body.insertBefore(el, document.body.firstChild); }
+	catch (e) { try { document.body.appendChild(el); } catch (e2) {} }
+	return el;
+}
+
+function routerMutationPause(fn) {
+	var obs = window.__routerControlObserver;
+	var app = document.getElementById("app");
+	if (obs && app) { try { obs.disconnect(); } catch (e) {} }
+	try { fn(); } finally {
+		if (obs && app) {
+			try {
+				obs.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+			} catch (e2) {}
+		}
+	}
+}
+
+function routerLockControlsIn(root) {
+	if (!root) { return; }
+	var controls = [];
+	try { if (root.matches && root.matches(ROUTER_CONTROL_SEL)) { controls.push(root); } } catch (e) {}
+	try {
+		var list = root.querySelectorAll ? root.querySelectorAll(ROUTER_CONTROL_SEL) : [];
+		for (var i = 0; i < list.length; i++) { controls.push(list[i]); }
+	} catch (e2) {}
+	for (var c = 0; c < controls.length; c++) {
+		var el = controls[c];
+		if (el.getAttribute("data-router-offline-locked") === "1") {
+			if (!el.disabled) { el.disabled = true; }
+		} else if (!el.disabled) {
+			el.setAttribute("data-router-offline-locked", "1");
+			el.disabled = true;
+		}
+	}
+	var links = [];
+	try { if (root.matches && root.matches(ROUTER_CLICKABLE_SEL)) { links.push(root); } } catch (e3) {}
+	try {
+		var ll = root.querySelectorAll ? root.querySelectorAll(ROUTER_CLICKABLE_SEL) : [];
+		for (var j = 0; j < ll.length; j++) { links.push(ll[j]); }
+	} catch (e4) {}
+	for (var l = 0; l < links.length; l++) {
+		if (links[l].getAttribute("data-router-offline-aria") !== "1") {
+			links[l].setAttribute("data-router-offline-aria", "1");
+			links[l].setAttribute("aria-disabled", "true");
+		}
+	}
+}
+
+function routerUnlockControls() {
+	var app = document.getElementById("app");
+	if (!app) { return; }
+	try {
+		var locked = app.querySelectorAll("[data-router-offline-locked]");
+		for (var i = 0; i < locked.length; i++) {
+			locked[i].removeAttribute("data-router-offline-locked");
+			if (locked[i].disabled) { locked[i].disabled = false; }
+		}
+		var aria = app.querySelectorAll("[data-router-offline-aria]");
+		for (var j = 0; j < aria.length; j++) {
+			aria[j].removeAttribute("data-router-offline-aria");
+			aria[j].removeAttribute("aria-disabled");
+		}
+	} catch (e) {}
+}
+
+function applyRouterOfflineUi(offline) {
+	offline = !!offline;
+	try { document.body.classList.toggle("router-offline", offline); } catch (e) {}
+	var app = document.getElementById("app");
+	if (app) {
+		try {
+			if (offline) { app.setAttribute("inert", ""); app.inert = true; }
+			else { app.removeAttribute("inert"); app.inert = false; }
+		} catch (e2) {}
+	}
+	try {
+		var notice = routerOfflineNotice();
+		notice.style.display = offline ? "flex" : "none";
+		if (offline) { notice.removeAttribute("aria-hidden"); }
+		else { notice.setAttribute("aria-hidden", "true"); }
+	} catch (e3) {}
+	routerMutationPause(function () {
+		if (offline) { routerLockControlsIn(app); }
+		else { routerUnlockControls(); }
+	});
+}
+
+function startRouterControlObserver() {
+	if (window.__routerControlObserver || typeof MutationObserver === "undefined") { return; }
+	var app = document.getElementById("app");
+	if (!app) { return; }
+	try {
+		window.__routerControlObserver = new MutationObserver(function (muts) {
+			if (window.__routerOnline === true) { return; }
+			var relock = false;
+			for (var i = 0; i < muts.length; i++) {
+				var m = muts[i];
+				if (m.type === "attributes") {
+					var el = m.target;
+					if (!el || !el.matches || !el.matches(ROUTER_CONTROL_SEL)) { continue; }
+					if (el.disabled) {
+
+						if (el.getAttribute("data-router-offline-locked") === "1") {
+							el.removeAttribute("data-router-offline-locked");
+						}
+					} else {
+						relock = true;
+					}
+				} else if (m.type === "childList" && m.addedNodes && m.addedNodes.length) {
+					relock = true;
+				}
+			}
+			if (relock) {
+				routerMutationPause(function () { routerLockControlsIn(app); });
+			}
+		});
+		window.__routerControlObserver.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+	} catch (e) {}
+}
+
+function routerBlockInteraction(ev) {
+	if (!routerIsBlocked()) { return; }
+	try {
+		if (ev.type === "keydown" || ev.type === "keypress") {
+			var k = ev.key, c = ev.keyCode;
+			if (!(k === "Enter" || k === " " || k === "Spacebar" || c === 13 || c === 32)) { return; }
+		}
+		var t = ev.target;
+		var app = document.getElementById("app");
+		if (!app || !t || !app.contains(t)) { return; }
+		ev.preventDefault();
+		ev.stopPropagation();
+		if (ev.stopImmediatePropagation) { ev.stopImmediatePropagation(); }
+	} catch (e) {}
+}
+
+function setRouterReachable(ok) {
+	ok = !!ok;
+	var prev = window.__routerOnline;
+	if (prev === ok) {
+		if (!ok) { applyRouterOfflineUi(true); }
+		return;
+	}
+	window.__routerOnline = ok;
+	applyRouterOfflineUi(!ok);
+	if (!ok) {
+		try { cancelAutoLogin(); } catch (e) {}
+	} else if (prev === false) {
+
+		try { if (bootDone) { liveSyncCheck(true); } } catch (e2) {}
+	}
+}
+
+function scheduleRouterProbe(delay) {
+	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); } } catch (e) {}
+	window.__routerProbeTimer = setTimeout(function () {
+		window.__routerProbeTimer = null;
+		routerProbeNow();
+	}, delay);
+}
+
+function routerProbeNow() {
+	if (window.__routerProbeBusy) { window.__routerProbeAgain = true; return; }
+	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); window.__routerProbeTimer = null; } } catch (e) {}
+	if (document.hidden && window.__routerOnline !== null) {
+		scheduleRouterProbe(ROUTER_PROBE_MS);
+		return;
+	}
+	window.__routerProbeBusy = true;
+	var settled = false;
+	function finish(ok) {
+		if (settled) { return; }
+		settled = true;
+		window.__routerProbeBusy = false;
+		try { __diag.router = ok ? "reachable" : "not reachable"; } catch (e) {}
+		if (ok) {
+			window.__routerProbeFails = 0;
+			setRouterReachable(true);
+			scheduleRouterProbe(ROUTER_PROBE_MS);
+		} else {
+			window.__routerProbeFails = (window.__routerProbeFails || 0) + 1;
+			if (window.__routerProbeFails >= 2) { setRouterReachable(false); }
+			scheduleRouterProbe(window.__routerProbeFails >= 2 ? ROUTER_PROBE_MS : ROUTER_PROBE_RETRY_MS);
+		}
+		if (window.__routerProbeAgain) {
+			window.__routerProbeAgain = false;
+			routerProbeNow();
+		}
+	}
+
+	try {
+		$.ajax({
+			type: "GET",
+			url: "/portal.html?jf_conn=" + (new Date()).getTime(),
+			timeout: ROUTER_TIMEOUT,
+			cache: false,
+			dataType: "text"
+		}).done(function (data) {
+			finish(routerResponseIsPortal(data));
+		}).fail(function () { finish(false); });
+	} catch (e2) { finish(false); }
+}
+
+function startRouterWatch() {
+	if (window.__routerWatchStarted) { return; }
+	window.__routerWatchStarted = true;
+	if (typeof window.__routerOnline === "undefined") { window.__routerOnline = null; }
+	startRouterControlObserver();
+	try {
+		document.addEventListener("click", routerBlockInteraction, true);
+		document.addEventListener("submit", routerBlockInteraction, true);
+		document.addEventListener("keydown", routerBlockInteraction, true);
+		document.addEventListener("keypress", routerBlockInteraction, true);
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) { routerProbeNow(); } });
+		window.addEventListener("focus", function () { routerProbeNow(); });
+		window.addEventListener("pageshow", function (ev) {
+			if (ev && ev.persisted) {
+
+				window.__routerProbeFails = 2;
+				setRouterReachable(false);
+				routerProbeNow();
+			}
+		});
+		window.addEventListener("online", function () { routerProbeNow(); });
+
+		window.addEventListener("offline", function () { routerProbeNow(); });
+	} catch (e) {}
+
+	setRouterReachable(false);
+	window.__routerProbeFails = 0;
+	routerProbeNow();
+}
