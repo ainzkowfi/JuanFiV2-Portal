@@ -225,6 +225,7 @@ function cancelAutoLogin() {
 // no coin insert is running. Either one means they mean to use their own
 // code, and the old voucher must not be submitted over it.
 function autoLoginAllowed() {
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; } } catch (eR) {}
 	try { if (window.__voucherTouched) { return false; } } catch (e) {}
 	try { if (typeof insertingCoin !== "undefined" && insertingCoin) { return false; } } catch (e2) {}
 	// Typing in the MEMBER form counts as taking the field too. Typing a
@@ -1011,6 +1012,7 @@ function diagLines() {
 	var r = __diag.rates;
 	add('Rates', r ? (r.result + ' ' + r.ms + 'ms host=' + r.host + (r.cached ? ' (cached shown)' : '')) : 'not fetched yet');
 	add('Vendo', (typeof __vendoHealthy !== 'undefined' && __vendoHealthy ? 'reachable' : 'unreachable (last rates fetch)'));
+	add('Router', window.__routerOnline === true ? 'reachable' : (window.__routerOnline === false ? 'not reachable' : 'checking'));
 	add('Site ID', siteIdSuffix ? siteIdSuffix + (__siteIdFallback ? ' (device-local fallback)' : '') : (__siteIdFallback ? 'missing - device-local fallback' : 'not loaded'));
 	add('Voucher', voucher || '-');
 	add('Member', window.__memberName || '-');
@@ -1684,6 +1686,7 @@ function timedStep(label, promise, soft) {
 }
 
 function boot() {
+	try { startRouterWatch(); } catch (eWatch) {}
 	try { bootDone = false; } catch (e) {}
 	try { __diag.t0 = Date.now(); } catch (e) {}
 	try {
@@ -1797,6 +1800,7 @@ function bootRest(earlyDetectP) {
 		// and a logged-in one on the status page. PAUSE and a refresh both come
 		// through the same login path, where resumeSession() shows the CONNECT
 		// toast.
+		try { startLiveSync(); } catch (eLS) {}
 		var ratesPromise = timedStep("Loading Wi-Fi rates", loadRates(), true);
 		var jobs = [ratesPromise];
 		if (state == "login") {
@@ -1880,7 +1884,15 @@ function detectState() {
 				var nowMs = (new Date()).getTime();
 				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
 				var pending = getPauseMarkerPending();
-				if (m && !mExpired) {
+				// A login error means the router just refused RESUME. Show the
+				// login view so resumeSession() can report the error; otherwise
+				// the paused view returns silently and the button looks dead.
+				var hasLoginErr = false;
+				try {
+					hasLoginErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
+						|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
+				} catch (eLE) {}
+				if (m && !mExpired && !hasLoginErr) {
 					try { window.__pauseMarker = m; } catch (e) {}
 					d.resolve("paused");
 					return;
@@ -1925,6 +1937,362 @@ function detectState() {
 	});
 	}
 	return d.promise();
+}
+
+// Live awareness: while the portal is open, re-read the router state and
+// reload when it changed. This keeps an old paused tab (or an old status tab)
+// from staying stale after the same code is resumed, paused or logged out in
+// another tab, browser or access point. Only the router and this phone's data
+// file are read, so no code list is exposed.
+function liveSyncBlocked() {
+	try {
+		if (!bootDone || !STATE) { return true; }
+		if (window.__internalNav || window.__pauseActionBusy || window.__liveSyncReloading) { return true; }
+		if (/[?&]state=/.test(location.search || "")) { return true; }
+		if (document.hidden) { return true; }
+		if (typeof insertingCoin !== "undefined" && insertingCoin) { return true; }
+		if (window.__coinInsertLive) { return true; }
+	} catch (e) { return true; }
+	return false;
+}
+function livePortalState(cb) {
+	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT, cache: false, dataType: "text" })
+		.done(function (data) {
+			var html = String(data == null ? "" : data);
+			if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") < 0) { cb("status"); return; }
+			var hasErr = false;
+			try {
+				hasErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
+					|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
+			} catch (e) {}
+			if (hasErr) { cb("login"); return; }
+			probePauseState().done(function (res) {
+				var m = res && res.marker;
+				var nowMs = (new Date()).getTime();
+				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
+				if (m && !mExpired) {
+					try { window.__pauseMarker = m; } catch (e) {}
+					cb("paused");
+					return;
+				}
+				cb("login");
+			});
+		})
+		.fail(function () { cb(null); });
+}
+function liveSyncCheck(fromWake) {
+	var d = $.Deferred();
+	if (liveSyncBlocked() || window.__liveSyncBusy) { d.resolve(); return d.promise(); }
+	var cur = STATE;
+	if (!cur) { d.resolve(); return d.promise(); }
+	// A login page is checked on wake/focus only, not on the timer.
+	if (cur === "login" && !fromWake) { d.resolve(); return d.promise(); }
+	if (cur === "login") {
+		try {
+			var ae = document.activeElement;
+			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "bankVoucherInput" || ae.id === "convertVoucherCode")) {
+				d.resolve();
+				return d.promise();
+			}
+		} catch (e) {}
+	}
+	window.__liveSyncBusy = true;
+	var finish = function () { window.__liveSyncBusy = false; d.resolve(); };
+	try {
+		livePortalState(function (next) {
+			try {
+				if (next && next !== cur && !liveSyncBlocked() && STATE === cur) {
+					window.__liveSyncReloading = true;
+					try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); window.__pausedTimer = null; } } catch (e) {}
+					try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
+					window.location.reload();
+				}
+			} catch (e) {}
+			finish();
+		});
+	} catch (e) { finish(); }
+	return d.promise();
+}
+function scheduleLiveSync(delay) {
+	try { if (window.__liveSyncTimer) { clearTimeout(window.__liveSyncTimer); } } catch (e) {}
+	window.__liveSyncTimer = setTimeout(function () {
+		window.__liveSyncTimer = null;
+		liveSyncCheck(false).always(function () {
+			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
+		});
+	}, delay);
+}
+function startLiveSync() {
+	if (window.__liveSyncStarted) { return; }
+	window.__liveSyncStarted = true;
+	var wake = function () { liveSyncCheck(true); };
+	try {
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake(); } });
+		window.addEventListener("focus", wake);
+		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
+		window.addEventListener("online", wake);
+	} catch (e) {}
+	scheduleLiveSync(4000);
+}
+
+// Router connectivity watch. Keep the portal locked until the router answers
+// like this portal, so a cached page cannot act while the phone is on another
+// Wi-Fi. Controls are disabled, made inert, and click/submit events are blocked
+// in the capture phase for browsers that do not support inert.
+var ROUTER_PROBE_MS = 5000;
+var ROUTER_PROBE_RETRY_MS = 1200;
+var ROUTER_CONTROL_SEL = "button, input, select, textarea";
+var ROUTER_CLICKABLE_SEL = "a, [role=\"button\"]";
+
+function routerIsBlocked() {
+	return window.__routerOnline !== true;
+}
+function routerResponseIsPortal(data) {
+	try { if (typeof isRouterPortalHtml === "function") { return isRouterPortalHtml(data); } } catch (e) {}
+	var s = String(data == null ? "" : data);
+	return s.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0
+		|| (s.indexOf("Voucher Hotspot - Status") >= 0 && s.indexOf('id="curV"') >= 0);
+}
+function routerOfflineNotice() {
+	var el = document.getElementById("routerOfflineNotice");
+	if (el) { return el; }
+	el = document.createElement("div");
+	el.id = "routerOfflineNotice";
+	el.setAttribute("role", "status");
+	el.setAttribute("aria-live", "polite");
+	var b = document.createElement("b");
+	b.textContent = "Not connected to the hotspot Wi-Fi";
+	var s = document.createElement("span");
+	s.textContent = "Reconnect to the Wi-Fi to use this portal.";
+	el.appendChild(b);
+	el.appendChild(s);
+	try { document.body.insertBefore(el, document.body.firstChild); }
+	catch (e) { try { document.body.appendChild(el); } catch (e2) {} }
+	return el;
+}
+// Pause the observer around our own disabled changes so they are not mistaken
+// for the portal re-enabling a button while offline.
+function routerMutationPause(fn) {
+	var obs = window.__routerControlObserver;
+	var app = document.getElementById("app");
+	if (obs && app) { try { obs.disconnect(); } catch (e) {} }
+	try { fn(); } finally {
+		if (obs && app) {
+			try {
+				obs.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+			} catch (e2) {}
+		}
+	}
+}
+function routerLockControlsIn(root) {
+	if (!root) { return; }
+	var controls = [];
+	try { if (root.matches && root.matches(ROUTER_CONTROL_SEL)) { controls.push(root); } } catch (e) {}
+	try {
+		var list = root.querySelectorAll ? root.querySelectorAll(ROUTER_CONTROL_SEL) : [];
+		for (var i = 0; i < list.length; i++) { controls.push(list[i]); }
+	} catch (e2) {}
+	for (var c = 0; c < controls.length; c++) {
+		var el = controls[c];
+		if (el.getAttribute("data-router-offline-locked") === "1") {
+			if (!el.disabled) { el.disabled = true; }
+		} else if (!el.disabled) {
+			el.setAttribute("data-router-offline-locked", "1");
+			el.disabled = true;
+		}
+	}
+	var links = [];
+	try { if (root.matches && root.matches(ROUTER_CLICKABLE_SEL)) { links.push(root); } } catch (e3) {}
+	try {
+		var ll = root.querySelectorAll ? root.querySelectorAll(ROUTER_CLICKABLE_SEL) : [];
+		for (var j = 0; j < ll.length; j++) { links.push(ll[j]); }
+	} catch (e4) {}
+	for (var l = 0; l < links.length; l++) {
+		if (links[l].getAttribute("data-router-offline-aria") !== "1") {
+			links[l].setAttribute("data-router-offline-aria", "1");
+			links[l].setAttribute("aria-disabled", "true");
+		}
+	}
+}
+function routerUnlockControls() {
+	var app = document.getElementById("app");
+	if (!app) { return; }
+	try {
+		var locked = app.querySelectorAll("[data-router-offline-locked]");
+		for (var i = 0; i < locked.length; i++) {
+			locked[i].removeAttribute("data-router-offline-locked");
+			if (locked[i].disabled) { locked[i].disabled = false; }
+		}
+		var aria = app.querySelectorAll("[data-router-offline-aria]");
+		for (var j = 0; j < aria.length; j++) {
+			aria[j].removeAttribute("data-router-offline-aria");
+			aria[j].removeAttribute("aria-disabled");
+		}
+	} catch (e) {}
+}
+function applyRouterOfflineUi(offline) {
+	offline = !!offline;
+	try { document.body.classList.toggle("router-offline", offline); } catch (e) {}
+	var app = document.getElementById("app");
+	if (app) {
+		try {
+			if (offline) { app.setAttribute("inert", ""); app.inert = true; }
+			else { app.removeAttribute("inert"); app.inert = false; }
+		} catch (e2) {}
+	}
+	try {
+		var notice = routerOfflineNotice();
+		notice.style.display = offline ? "flex" : "none";
+		if (offline) { notice.removeAttribute("aria-hidden"); }
+		else { notice.setAttribute("aria-hidden", "true"); }
+	} catch (e3) {}
+	routerMutationPause(function () {
+		if (offline) { routerLockControlsIn(app); }
+		else { routerUnlockControls(); }
+	});
+}
+function startRouterControlObserver() {
+	if (window.__routerControlObserver || typeof MutationObserver === "undefined") { return; }
+	var app = document.getElementById("app");
+	if (!app) { return; }
+	try {
+		window.__routerControlObserver = new MutationObserver(function (muts) {
+			if (window.__routerOnline === true) { return; }
+			var relock = false;
+			for (var i = 0; i < muts.length; i++) {
+				var m = muts[i];
+				if (m.type === "attributes") {
+					var el = m.target;
+					if (!el || !el.matches || !el.matches(ROUTER_CONTROL_SEL)) { continue; }
+					if (el.disabled) {
+						// The portal disabled this one itself while offline.
+						// Leave it disabled after reconnect.
+						if (el.getAttribute("data-router-offline-locked") === "1") {
+							el.removeAttribute("data-router-offline-locked");
+						}
+					} else {
+						relock = true;
+					}
+				} else if (m.type === "childList" && m.addedNodes && m.addedNodes.length) {
+					relock = true;
+				}
+			}
+			if (relock) {
+				routerMutationPause(function () { routerLockControlsIn(app); });
+			}
+		});
+		window.__routerControlObserver.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+	} catch (e) {}
+}
+function routerBlockInteraction(ev) {
+	if (!routerIsBlocked()) { return; }
+	try {
+		if (ev.type === "keydown" || ev.type === "keypress") {
+			var k = ev.key, c = ev.keyCode;
+			if (!(k === "Enter" || k === " " || k === "Spacebar" || c === 13 || c === 32)) { return; }
+		}
+		var t = ev.target;
+		var app = document.getElementById("app");
+		if (!app || !t || !app.contains(t)) { return; }
+		ev.preventDefault();
+		ev.stopPropagation();
+		if (ev.stopImmediatePropagation) { ev.stopImmediatePropagation(); }
+	} catch (e) {}
+}
+function setRouterReachable(ok) {
+	ok = !!ok;
+	var prev = window.__routerOnline;
+	if (prev === ok) {
+		if (!ok) { applyRouterOfflineUi(true); }
+		return;
+	}
+	window.__routerOnline = ok;
+	applyRouterOfflineUi(!ok);
+	if (!ok) {
+		try { cancelAutoLogin(); } catch (e) {}
+	} else if (prev === false) {
+		// Reconnected: let live sync load the real state (or reload if needed).
+		try { if (bootDone) { liveSyncCheck(true); } } catch (e2) {}
+	}
+}
+function scheduleRouterProbe(delay) {
+	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); } } catch (e) {}
+	window.__routerProbeTimer = setTimeout(function () {
+		window.__routerProbeTimer = null;
+		routerProbeNow();
+	}, delay);
+}
+function routerProbeNow() {
+	if (window.__routerProbeBusy) { window.__routerProbeAgain = true; return; }
+	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); window.__routerProbeTimer = null; } } catch (e) {}
+	if (document.hidden && window.__routerOnline !== null) {
+		scheduleRouterProbe(ROUTER_PROBE_MS);
+		return;
+	}
+	window.__routerProbeBusy = true;
+	var settled = false;
+	function finish(ok) {
+		if (settled) { return; }
+		settled = true;
+		window.__routerProbeBusy = false;
+		try { __diag.router = ok ? "reachable" : "not reachable"; } catch (e) {}
+		if (ok) {
+			window.__routerProbeFails = 0;
+			setRouterReachable(true);
+			scheduleRouterProbe(ROUTER_PROBE_MS);
+		} else {
+			window.__routerProbeFails = (window.__routerProbeFails || 0) + 1;
+			if (window.__routerProbeFails >= 2) { setRouterReachable(false); }
+			scheduleRouterProbe(window.__routerProbeFails >= 2 ? ROUTER_PROBE_MS : ROUTER_PROBE_RETRY_MS);
+		}
+		if (window.__routerProbeAgain) {
+			window.__routerProbeAgain = false;
+			routerProbeNow();
+		}
+	}
+	try {
+		$.ajax({
+			type: "GET",
+			url: "/status?jf_conn=" + (new Date()).getTime(),
+			timeout: ROUTER_TIMEOUT,
+			cache: false,
+			dataType: "text"
+		}).done(function (data) {
+			finish(routerResponseIsPortal(data));
+		}).fail(function () { finish(false); });
+	} catch (e2) { finish(false); }
+}
+function startRouterWatch() {
+	if (window.__routerWatchStarted) { return; }
+	window.__routerWatchStarted = true;
+	if (typeof window.__routerOnline === "undefined") { window.__routerOnline = null; }
+	startRouterControlObserver();
+	try {
+		document.addEventListener("click", routerBlockInteraction, true);
+		document.addEventListener("submit", routerBlockInteraction, true);
+		document.addEventListener("keydown", routerBlockInteraction, true);
+		document.addEventListener("keypress", routerBlockInteraction, true);
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) { routerProbeNow(); } });
+		window.addEventListener("focus", function () { routerProbeNow(); });
+		window.addEventListener("pageshow", function (ev) {
+			if (ev && ev.persisted) {
+				// Back/forward cache can restore an old screen without a request.
+				window.__routerProbeFails = 2;
+				setRouterReachable(false);
+				routerProbeNow();
+			}
+		});
+		window.addEventListener("online", function () { routerProbeNow(); });
+		window.addEventListener("offline", function () {
+			window.__routerProbeFails = 2;
+			setRouterReachable(false);
+		});
+	} catch (e) {}
+	// Locked until the first probe answers as the portal. The boot loader
+	// covers this normally; this also covers a page restored from cache.
+	setRouterReachable(false);
+	window.__routerProbeFails = 0;
+	routerProbeNow();
 }
 
 // The hero haze doubles as a state tell: gold on the live status view, red on
@@ -3375,6 +3743,7 @@ function fallbackValidity() {
 // topUp retries captured an old generation never fire, without this a
 var topUpGen = 0;
 function insertBtnAction() {
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; } } catch (eR) {}
 	// No double-submit: one coin session at a time (second tap = busy error).
 	if (insertingCoin) { return false; }
 	topUpGen++;
@@ -3887,6 +4256,7 @@ function newLogin() {
 // the paused screen from that router marker, even days later.
 
 function resumePaused() {
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || voucher || getActiveVoucher() || "";
 	if (!vc) {
@@ -3897,6 +4267,7 @@ function resumePaused() {
 		return;
 	}
 	voucher = vc;
+	try { window.__pauseActionBusy = true; } catch (e) {}
 	try { window.currentVoucher = vc; } catch (e) {}
 	try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
 	try { prefillVoucherBox(vc); } catch (e) {}
@@ -3906,6 +4277,7 @@ function resumePaused() {
 }
 
 function pause() {
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
 	// A member session has no code to prefill and the login page's CONNECT
 	// button only takes codes, so it is not marked paused: the marker would
 	// offer to resume whatever old voucher this phone still stores.
@@ -3913,6 +4285,7 @@ function pause() {
 	// The code in hand beats the stored one: a login with a new code may not
 	// have been read back from the status page yet.
 	var vc = voucher || getActiveVoucher();
+	try { window.__pauseActionBusy = true; } catch (e) {}
 	// PAUSE tears the coin flow down below (poll stopped, XHRs aborted, coins
 	// zeroed), so the unload guard must come off with it -- otherwise every
 	// later navigation asks to leave and PAUSE looks broken.
@@ -4028,6 +4401,7 @@ function notifyConvertFail(errorCode) {
 // already has open. The box does the arithmetic, so this only works on
 // builds that expose /convertVoucher.
 function convertVoucherAction() {
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
 	var vc = "";
 	try { vc = String($("#convertVoucherCode").val() || "").trim(); } catch (e) {}
 	if (!vc) { notifyConvertFail("convertVoucher.empty"); return; }

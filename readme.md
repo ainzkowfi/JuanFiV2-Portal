@@ -176,11 +176,26 @@ with `<code>#` and rewrites it to `<code>#paused#<valid-until>` (or
 `<code>#paused#none` for an unlimited account); the validity scheduler is not
 moved. Any browser on that phone then opens the paused screen from that
 marker, even days later. RESUME logs in with the stored code and `OnLogin.txt`
-puts the normal record back. When the original valid-until time passes while
-paused, the scheduler event deletes the data file and the marker. The first
-visit after that shows the login page with the Expired toast once, then clears
-the local pause flag. Because the voucher user is kept, a later login attempt
-with the old code still shows the Expired toast from RouterOS.
+puts the normal record back. `OnLogin.txt` scans every data file for this
+code's marker, so a resume on another access point (new MAC) still works, and
+it removes the old MAC's record after the new one is written. The old access
+point then no longer shows a stale paused screen. When the original
+valid-until time passes while paused, the scheduler event deletes the data
+file and the marker. The first visit after that shows the login page with the
+Expired toast once, then clears the local pause flag. Because the voucher user
+is kept, a later login attempt with the old code still shows the Expired toast
+from RouterOS.
+
+An open portal page also checks the router state again every few seconds and
+when the page wakes up (tab focus, page show or network back). If the state
+changed in another tab, browser or access point, the page reloads into the
+current view. A failed RESUME now shows the login error (for example "In use")
+instead of hiding it behind the paused screen.
+
+The portal also checks that its own router answers `/status` every few seconds.
+If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
+to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
+unlocks by itself when the router answers again.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:

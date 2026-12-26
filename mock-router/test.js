@@ -295,6 +295,41 @@ function simulatorChecks() {
   eq("the paused rebuild rewrites the record as normal", pausedRebuild.contents,
     "VC111111#" + sim.formatRosTime(now + 30 * 60000));
 
+  // Same code paused on another AP's MAC: the marker is found in that file,
+  // the current MAC gets the normal record, and the old marker is removed.
+  const multiApResume = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    hasScheduler: true, schedulerIntervalMin: 60,
+    schedulerStartedAtMs: now - 10 * 60000,
+    fileExists: false,
+    otherFiles: [{ name: "aabbccddeeff.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) }],
+    nowMs: now
+  });
+  eq("resuming a marker from another MAC writes the normal record",
+    multiApResume.contents, "VC111111#" + sim.formatRosTime(now + 50 * 60000));
+  check("resuming a marker from another MAC removes the stale marker",
+    (multiApResume.removeFiles || []).indexOf("aabbccddeeff.txt") >= 0,
+    JSON.stringify(multiApResume.removeFiles));
+  const multiApRebuild = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
+    otherFiles: [{ name: "112233445566.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 30 * 60000) }],
+    nowMs: now
+  });
+  check("a marker on another MAC rebuilds a deleted scheduler",
+    multiApRebuild.scheduler && multiApRebuild.scheduler.create, multiApRebuild.reason);
+  eq("the other-MAC rebuild keeps the recorded expiry",
+    multiApRebuild.scheduler && multiApRebuild.scheduler.intervalMin, 30);
+  const otherCodeFile = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    hasScheduler: true, schedulerIntervalMin: 60, schedulerStartedAtMs: now,
+    fileExists: false,
+    otherFiles: [{ name: "deadbeef.txt", contents: "VC999999#none" }],
+    nowMs: now
+  });
+  check("another code's file is never removed",
+    !(otherCodeFile.removeFiles && otherCodeFile.removeFiles.length),
+    JSON.stringify(otherCodeFile.removeFiles));
+
   const pausedNone = sim.onLogin({
     user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,
     fileContents: "VC222222#paused#none", nowMs: now
@@ -537,6 +572,36 @@ async function scenarios() {
   check("the rebuilt scheduler expires when the record said",
     drift >= 0 && drift < 3000, "drift " + drift + "ms");
   eq("rebuilding does not rewrite the record", dataFile(rebuildMac), rebuildFile);
+
+  // Multi-AP pause: pause on one MAC, then resume on another MAC. OnLogin
+  // removes the first MAC's marker so the old AP does not show a stale pause.
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const ap1Mac = jar.jf_mac;
+  r = await request("GET", "/mock/voucher?minutes=60&usrTime=60");
+  const apCode = r.body.split(" ")[0];
+  await request("POST", "/login", { form: { username: apCode, password: "" } });
+  const apFile1 = dataFile(ap1Mac);
+  check("multi-ap code starts with a normal record",
+    apFile1 && apFile1.indexOf(apCode + "#") === 0 && apFile1.indexOf("#paused#") < 0, apFile1);
+  await request("POST", "/logout");
+  const apPaused1 = dataFile(ap1Mac);
+  check("multi-ap pause marks the first MAC",
+    apPaused1 && apPaused1.indexOf(apCode + "#paused#") === 0, apPaused1);
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const ap2Mac = jar.jf_mac;
+  check("the second AP has a different MAC", ap2Mac !== ap1Mac, ap1Mac + " vs " + ap2Mac);
+  r = await request("POST", "/login", {
+    form: { username: apCode, password: "" }
+  });
+  eq("resume on the second AP reaches status", r.headers.location, "/status");
+  eq("resume on the second AP removes the first AP marker", dataFile(ap1Mac), null);
+  const apFile2 = dataFile(ap2Mac);
+  check("resume on the second AP writes a normal record",
+    apFile2 && apFile2.indexOf(apCode + "#") === 0 && apFile2.indexOf("#paused#") < 0, apFile2);
+  r = await request("GET", "/data/" + ap1Mac.split(":").join("") + ".txt");
+  eq("the first AP data file is gone", r.body, "not found");
 
   // Settings and site id are what the portal reads at boot.
   r = await request("GET", "/settings.json");
