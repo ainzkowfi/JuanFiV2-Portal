@@ -8,14 +8,12 @@
   };
 }
 
-# PAUSE: the portal's logout link ends the session with cause "user request"
-# (older RouterOS builds say "user logout"). Rewrite this phone's record as
-# "<code>#paused#<valid-until>" so the login page can show the paused screen.
-# The validity scheduler is not touched; its event deletes the whole record
-# when the code reaches its valid-until time. The record is found by its
-# content because $mac-address is not always set in on-logout. Member logins
-# have no record under the account name, so they are skipped.
-:if (($cause="user request") or ($cause="user logout")) do={
+# PAUSE: the portal's logout link ends the session with cause "user logout".
+# Rewrite this phone's record as "<code>#paused#<valid-until>" so the login
+# page can show the paused screen. The validity scheduler is not touched; its
+# event deletes the whole record when the code reaches its valid-until time.
+# Member logins have no record under the account name, so they are skipped.
+:if ($cause="user logout") do={
   :local HSFilePath "";
   :foreach jfCand in={"flash/hotspot"; "hotspot"} do={
     :if ($HSFilePath = "") do={
@@ -23,27 +21,28 @@
     };
   };
   :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
-  :local jfUntil "none";
-  :if ([:len [/system scheduler find name=$user]]>0) do={
-    :do { :set jfUntil [/system scheduler get $user next-run] } on-error={};
+  :local jfMac "";
+  :local mac $"mac-address";
+  :for i from=0 to=([:len $mac] - 1) do={
+    :local chr [:pick $mac $i]
+    :if ($chr = ":") do={ :set $chr "" }
+    :set jfMac ($jfMac . $chr)
   };
-  :local jfFound false;
-  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-    :local jfNm "";
-    :do { :set jfNm [/file get $jfId name] } on-error={};
-    :if ($jfNm != "") do={
-      :local jfOurs false;
-      :do {
-        :if ([:find [/file get $jfId contents] ($user . "#")]=0) do={ :set jfOurs true };
-      } on-error={};
-      :if ($jfOurs) do={
-        :do {
-          /file set $jfNm contents=($user . "#paused#" . $jfUntil);
-          :set jfFound true;
-          :log info ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "] file=[" . $jfNm . "]");
-        } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed [" . $jfNm . "]") };
+  :local jfFile ($HSFilePath . "/data/" . $jfMac . ".txt");
+  :if ([:len [/file find name=$jfFile]]>0) do={
+    :local jfOurs false;
+    :do {
+      :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOurs true };
+    } on-error={};
+    :if ($jfOurs) do={
+      :local jfUntil "none";
+      :if ([:len [/system scheduler find name=$user]]>0) do={
+        :do { :set jfUntil [/system scheduler get $user next-run] } on-error={};
       };
+      :do {
+        /file set "$jfFile" contents=($user . "#paused#" . $jfUntil);
+        :log info ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "]");
+      } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed") };
     };
   };
-  :if (!$jfFound) do={ :log warning ("On-Logout(" . $user . "): no session file to mark paused") };
 }
