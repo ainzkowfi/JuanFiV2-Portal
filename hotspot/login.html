@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<!-- IAMNOTLOGINSTRINGPLEASEDONTREMOVE -->
 <html lang="en">
+<meta name="x-jf-login" content="IAMNOTLOGINSTRINGPLEASEDONTREMOVE">
 
 <head>
-	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-		<link rel="stylesheet" href="assets/css/core.css?v=b4774baa">
-	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
+	<link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
+		<link rel="stylesheet" href="assets/css/core.css?v=860f6966">
+	<link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Login</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -15,9 +15,7 @@
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 	<meta http-equiv="X-UA-Compatible" content="IE=edge">
-	<script>
-		// Client facts for the single-file portal (portal.html renders the UI).
-		window.PAGE = "login";
+	<script>window.PAGE = "login";
 		window.mac = "$(mac)";
 		window.uIp = "$(ip)";
 		window.loginError = "";
@@ -26,19 +24,17 @@
 		window.interfaceName = "$(interface-name)";
 		window.loginAction = "$(link-login-only)";
 		window.logoutAction = "$(link-logout)";
-	</script>
+</script>
 	$(if chap-id)
-	<script>
-		window.chapId = "$(chap-id)";
+	<script>window.chapId = "$(chap-id)";
 		window.chapChallenge = "$(chap-challenge)";
-	</script>
+</script>
 	$(endif)
-	<script>
-	$(if trial == 'yes')
+	<script>$(if trial == 'yes')
 	window.trialAllowed = true;
 	window.trialUrl = "$(link-login-only)?dst=$(link-orig-esc)&username=T-$(mac-esc)";
 	$(endif)
-	</script>
+</script>
 </head>
 
 <body id="loginBody">
@@ -55,20 +51,10 @@
 
 
 $(if error)
-<!-- RouterOS does no HTML escaping on $(var), and errors.txt embeds
-     $(username) in these messages, so a crafted login link could inject
-     markup here. -esc percent-encodes < > " &, which kills any tag or
-     attribute breakout. Decoded once below, back to readable text. -->
+
 <span id="loginErr" style="display:none">$(error-esc)</span>
 <span id="loginErrOrig" style="display:none">$(error-orig-esc)</span>
-<script>
-	// RouterOS hands these over form-encoded, so a space arrives as "+"
-	// ("no+more+sessions+are+allowed"). decodeURIComponent alone leaves "+"
-	// alone, which is why the error map kept missing real messages and the
-	// customer was told the code was invalid. Turn "+" into a space FIRST, then
-	// decode: a literal plus that was properly encoded arrives as %2B, survives
-	// the replace, and decodes back to a real "+".
-	function jfUnesc(s) {
+<script>function jfUnesc(s) {
 		s = String(s == null ? "" : s).replace(/\+/g, " ");
 		try { s = decodeURIComponent(s); } catch (x) { }
 		if (s.indexOf("$(") !== -1) { s = ""; }
@@ -77,30 +63,19 @@ $(if error)
 	try {
 		var le = jfUnesc(document.getElementById("loginErr").textContent);
 		window.loginError = le;
-		// $(error) is whatever errors.txt says, and operators overwrite that
-		// file with translations all the time -- so matching English phrases
-		// against it alone breaks on any non-English router. $(error-orig) is
-		// RouterOS's own untranslated text and is the same string in every
-		// locale, so core.js searches both. If the router does not expand this
-		// variable the raw placeholder text arrives instead; jfUnesc treats that
-		// as empty.
+
 		window.loginErrorOrig = jfUnesc(document.getElementById("loginErrOrig").textContent);
 	} catch (x) { }
 </script>
 $(endif)
 
-<!-- $(link-orig) is the pre-login URL the router redirects to after a
-     successful login. -esc keeps < > " ' out of the markup; it stays
-     percent-encoded on purpose because its only use is the dst form
-     field, which wants URL encoding. -->
+
 <span id="loginDst" style="display:none">$(link-orig-esc)</span>
-<script>
-	try { window.loginDst = document.getElementById("loginDst").textContent || ""; } catch (e) {}
+<script>try { window.loginDst = document.getElementById("loginDst").textContent || ""; } catch (e) {}
 </script>
 
-	<!-- boot.js last: it fetches portal.html and writes into #app, which only
-	     exists once the body above has been parsed. -->
-	<script src="assets/js/boot.js?v=871b4bba"></script>
+	
+	<script src="assets/js/boot.js?v=1122c5ee"></script>
 
 </body>
 

@@ -14,11 +14,11 @@
 .spinner.hidden {
      display: none
 }
-/* Heading tags used for structure only, classes carry the visuals. */
+
 h1.brand-big { margin: 0; }
 h2.sub { margin: 0; font-size: inherit; font-weight: inherit; }
 h1, h2, .brand-big, .sub { text-wrap: balance; }
-/* Floating voucher label: sits on the pill's top border. */
+
 #voucherBlock { position: relative; }
 #voucherBlock .vouchlabel {
     position: absolute;
@@ -36,7 +36,6 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
 }
 #voucherBlock .voucher-pill { margin-top: 10px; }
 
-/* Fullscreen boot loader (shared: shells show it before the app injects). */
 #bootLoader {
     position: fixed;
     z-index: 2000;
@@ -64,7 +63,7 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
     font-size: 14px;
     font-variant-numeric: tabular-nums;
 }
-/* RETRY button under the boot loader (boot.js fail(), portal.html). */
+
 .boot-retry {
     margin-top: 6px;
     padding: 12px 28px;
@@ -77,8 +76,7 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
     border-radius: 8px;
     cursor: pointer;
 }
-/* Free-trial toggle: the class existed in portal.html with no rule in any
-   stylesheet, so showTrialLogin:true rendered bare text with no tap area. */
+
 .trial-toggle {
     display: inline-block;
     padding: 10px 16px;
@@ -119,10 +117,9 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
 }
 
 #ratesSection { margin-top: 18px; }
-/* Reserve the rates area so a late /getRates response does not shove the
-   footer down after the page already painted. */
+
 #ratesBody { min-height: 110px; }
-/* Promo rates table: centered, full grid lines, dark bold header. */
+
 #ratesBody table {
     width: 100%;
     border: 1px solid #485460;
@@ -143,7 +140,7 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
     background: rgba(0, 0, 0, .28);
     color: #fff;
 }
-/* Infra failure, not a customer error: muted, not alarm red. */
+
 #ratesBody .rates-err {
     color: #9aa5b1;
 }
@@ -186,41 +183,25 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
 }
 #app .btn:focus-visible, #app .iconbtn:focus-visible, #app input:focus-visible, #app select:focus-visible, #app .vhist-row:focus-visible { outline: 3px solid #4cd137; outline-offset: 2px; }
 html { color-scheme: dark; }
-/* Sticky footer: the portal grows so its footer always sits on the
-   viewport bottom instead of floating mid-page. dvh tracks the real
-   mobile viewport (100vh is the tallest, URL-bar-hidden one).
-   Overflow is clipped on the ROOT, not on body: body{overflow-x} only
-   works when html is visible and some WebViews ignore it, so the halo
-   bleed used to hand the page a sideways scrollbar. */
-/* `overflow: clip` is Safari 16+. Below that both declarations are invalid
-   and dropped, so the .hero::before haze (which deliberately bleeds 34px past
-   each edge) can bring back the sideways scrollbar. `hidden` is the older
-   equivalent and is what actually applies on iPhone. */
+
 html { overflow-x: hidden; overflow-x: clip; }
 body { overflow-x: hidden; overflow-x: clip; }
-/* No height:100% here. It fights min-height:100dvh and rounding alone
-   could make the page a few pixels taller than the screen, which is
-   what produced a vertical scrollbar when the content already fit. */
+
 body {
     min-height: 100vh;
     min-height: 100dvh;
     display: flex;
     flex-direction: column;
 }
-/* Upstream: .portal carries flex-grow but nothing consumes it, so the spare
-   height sits below the footer (175px on a 390x844 phone). Parked here on
-   purpose -- the operator prefers the brand row where it is, with the page
-   background below it, over a footer pinned to the bottom edge. */
+
 .portal { flex: 1 0 auto; }
-/* Overscroll bounce must reveal the gradient's end colour, not grey. */
+
 html { background-color: #3d4044; }
 button, a, input, select { touch-action: manipulation; }
 body { -webkit-tap-highlight-color: transparent; }
-/* Coin session live: suppress pull-to-refresh so the gesture cannot reload
-   the page with coins in the ESP slot. Applied only while the coin panel
-   is up; swipe-down refresh works everywhere else. */
+
 body.coin-live { overscroll-behavior-y: contain; }
-/* Member toggle card: full-width tap target with title, hint, chevron. */
+
 #memberSection .member-toggle {
     display: flex;
     align-items: center;
@@ -267,12 +248,9 @@ body.coin-live { overscroll-behavior-y: contain; }
     color: #c9cfd7;
 }
 
-/* Mobile: keep the last line clear of the home indicator and let scroll
-   reach it, not stop at the body's edge. */
 html { scroll-padding-bottom: max(20px, env(safe-area-inset-bottom)); }
 body { padding-bottom: env(safe-area-inset-bottom); }
 
-/* Single-column kiosk layout: one phone screen per state. */
 .portal {
     max-width: 480px;
     margin: 0 auto;
@@ -298,19 +276,18 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 .topbar .brand-big {
     font-size: 26px;
 }
-/* Homeowner names vary in length and must never truncate: shrink + wrap
-   on narrow phones. */
+
 @media (max-width: 380px) {
     .topbar .brand-big {
         font-size: 20px;
         line-height: 1.1;
     }
 }
-/* Countdown bar glides per poll instead of jumping. */
+
 #progressDiv {
     transition: width 1s linear;
 }
-/* Segmented countdown boxes: number on top, unit label inside. */
+
 #remainTime.timeboxes, #pausedTime.timeboxes {
     display: flex;
     justify-content: center;
@@ -319,11 +296,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     margin-top: 10px;
 }
 .tbox {
-    /* Four boxes now, always (see boxesDhms in core.js). At a fixed 76px they
-       needed ~370px with separators and gaps, which overruns a 390px iPhone
-       and gets clipped by html{overflow-x:clip}. Sharing the row instead:
-       max-width keeps the boxes from stretching wide on a 480px portal, and
-       min-width:0 lets flex actually shrink them on narrow screens. */
+
     flex: 1 1 0;
     min-width: 0;
     max-width: 96px;
@@ -410,9 +383,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
         font-size: 16px;
         padding-bottom: 12px;
     }
-    /* No #insertBtn sizing here: this query sits ABOVE the base rule, so an
-       equal-specificity override loses and the coin would ignore it. Its
-       narrow-screen size lives in the query after the base rule instead. */
+
 }
 .clientline {
     color: #b4bcc6;
@@ -442,7 +413,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 #remainTime, .odometer {
     white-space: nowrap;
 }
-/* Session countdown urgency (set by paintCountdownUrgency). */
+
 #remainTime.time-warn {
     color: #f5a623;
 }
@@ -481,7 +452,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 }
 .hero .vouchline.metatable { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); margin-top: 14px; position: relative; }
 .hero .vouchline.metatable::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.22) 22%, rgba(255,255,255,.22) 78%, transparent); }
-/* Long homeowner brands, vouchers and meta values must wrap, never clip. */
+
 .brand-big, .metaval, .vhist-code, .clientline { overflow-wrap: anywhere; min-width: 0; }
 .brand-big { white-space: nowrap; }
 .btnrow .btn { min-width: 0; }
@@ -514,16 +485,11 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     z-index: 11000;
     display: flex;
     flex-direction: column;
-    /* Overlapping stack instead of a vertical list, see the .jtoast rules
-       right below. */
+
     gap: 0;
     max-width: min(92vw, 340px);
 }
-/* Overlapping toast stack. Toasts append oldest-first, so each newer one
-   tucks over the one before it (later siblings paint above at equal
-   z-index) and the newest ends up in front. Older cards peek out from the
-   top, stepped inward on both sides like a deck of cards, which keeps the
-   bold title -- the toast's first line -- readable in the visible sliver. */
+
 #voucher-toasts .jtoast {
     position: relative;
 }
@@ -533,7 +499,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 #voucher-toasts .jtoast:nth-last-child(2) { margin-left: 8px; margin-right: 8px; }
 #voucher-toasts .jtoast:nth-last-child(3) { margin-left: 16px; margin-right: 16px; }
 #voucher-toasts .jtoast:nth-last-child(n+4) { margin-left: 24px; margin-right: 24px; }
-/* The front card carries the deepest shadow so it separates from the deck. */
+
 #voucher-toasts .jtoast:last-child {
     box-shadow: 0 12px 30px rgba(0, 0, 0, .5);
 }
@@ -558,10 +524,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     display: block;
     margin-bottom: 2px;
 }
-/* The boxed coin-loss hint that used to sit here was removed from the coin
-   modal. Nothing references .coinlive any more. */
-/* One line that always states the coin step. Toasts carried this and they
-   vanish in 2-4s, which left the panel silent at arm's length from a machine. */
+
 .coinstage {
     margin: 8px 0 0;
     color: #cfd4da;
@@ -575,7 +538,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     min-height: 36px;
     font-size: 13px;
 }
-/* M1: coin-panel action targets, fat-finger safe. */
+
 .coinbtns {
     display: flex;
     gap: 8px;
@@ -587,14 +550,12 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     font-size: 16px;
     font-weight: 700;
 }
-/* M9: toast dismiss. */
+
 .jtoast {
     position: relative;
     padding-right: 48px;
 }
-/* The forfeit pair decides whether a customer keeps the coins they already
-   inserted, and #histBack sits in a bare flex row, so neither picked up the
-   44px target the other buttons get. Bootstrap's .btn padding alone is ~38px. */
+
 #forfeitBar .btn,
 #histBack {
     min-height: 44px;
@@ -614,7 +575,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     line-height: 44px;
     cursor: pointer;
 }
-/* M10: voucher error shake. */
+
 @keyframes vshake {
     25% { transform: translateX(-5px); }
     75% { transform: translateX(5px); }
@@ -622,7 +583,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 .vshake {
     animation: vshake 180ms ease-in-out 2;
 }
-/* M13: visible voucher label. */
+
 .vouchlabel {
     display: block;
     font-size: 12px;
@@ -650,7 +611,6 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     font-weight: 700;
 }
 
-/* One button shape across the portal. */
 #app .btn {
     border-radius: 8px;
     min-height: 48px;
@@ -658,9 +618,6 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 }
 #app .btn:active { transform: scale(.98); }
 
-/* History overlay surface. #coinPanel sits on a raised card; the history view
-   was bare rows on the flat cover colour, so the list read as floating text
-   instead of a panel you interact with. Same card recipe. */
 #view-history .vhistlist,
 #view-bank .vhistlist {
     background: #232a31;
@@ -669,31 +626,13 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     padding: 10px;
 }
 
-/* The .vouchhint rule that used to sit here was removed with the hint text
-   from portal.html. Nothing references it; keeping it would ship a dead
-   selector that later looks load-bearing. */
-
-/* Coin-slot button: a gold coin, glowing + pressable.
-   Lives here (not in portal.html) so the thin router shells get it too.
-   Kept large on purpose (132px): on a phone it is the biggest tap target on
-   screen and the only thing that says "this hotspot takes coins". Coin cues:
-   spinning milled dashed rim (.coin-rim), engraved lettering, a looping light shimmer
-   (::before, clipped by its own radius) and perpetual ripple rings
-   expanding outward from the rim (::after border ring + a synced soft
-   spread layer on the button's box-shadow, which therefore owns the shadow
-   while it runs; the :active press still reads through its translateY).
-   All animations stop under prefers-reduced-motion below.
-   Narrow phones get 118px (see the 360px query) rather than a further cut. */
 #insertBtn {
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
     position: relative;
-    /* Stacking context so the ::after ripple (z-index -1) stays behind the
-       lettering but above the page behind the coin. Overflow is visible so
-       ripples can expand past the rim; the ::before shimmer clips itself
-       with inset:0 + its own border-radius. */
+
     z-index: 0;
     overflow: visible;
     width: 132px;
@@ -701,9 +640,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     margin: 20px auto 16px auto;
     padding: 0;
     border-radius: 50%;
-    /* Milled/reeded coin edge: the dashes live on .coin-rim so they can spin
-       like a wheel without turning the lettering. Transparent border keeps
-       the same layout space. */
+
     border: 5px solid transparent;
     background: radial-gradient(circle at 35% 30%, #fff3b0 0%, #ffd54a 38%, #f5a623 62%, #c17900 86%, #9c6100 100%);
     color: #6d4c00;
@@ -712,9 +649,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     cursor: pointer;
     -webkit-appearance: none;
     appearance: none;
-    /* Rim depth from inset light/shade, the hard bottom edge and drop. The
-       coinRippleHalo animation replays this list adding an expanding
-       spread ring as the last layer (the soft ripple under ::after's). */
+
     box-shadow: inset 0 3px 6px rgba(255, 255, 255, .55), inset 0 -8px 12px rgba(122, 72, 0, .5), inset 3px 0 6px rgba(255, 255, 255, .28), inset -3px 0 6px rgba(122, 72, 0, .35), 0 4px 0 #7c5a00, 0 6px 12px rgba(0, 0, 0, .45);
     -webkit-animation: coinRippleHalo 2.4s ease-out infinite;
     animation: coinRippleHalo 2.4s ease-out infinite;
@@ -723,7 +658,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     transform: translateY(4px);
     box-shadow: 0 2px 0 #7c5a00, 0 4px 10px rgba(0, 0, 0, .5);
 }
-/* Milled edge on its own layer, so only the dashes rotate. */
+
 #insertBtn .coin-rim {
     position: absolute;
     inset: -5px;
@@ -758,8 +693,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     from { box-shadow: inset 0 3px 6px rgba(255, 255, 255, .55), inset 0 -8px 12px rgba(122, 72, 0, .5), inset 3px 0 6px rgba(255, 255, 255, .28), inset -3px 0 6px rgba(122, 72, 0, .35), 0 4px 0 #7c5a00, 0 6px 12px rgba(0, 0, 0, .45), 0 0 0 0 rgba(255, 193, 7, .35); }
     to { box-shadow: inset 0 3px 6px rgba(255, 255, 255, .55), inset 0 -8px 12px rgba(122, 72, 0, .5), inset 3px 0 6px rgba(255, 255, 255, .28), inset -3px 0 6px rgba(122, 72, 0, .35), 0 4px 0 #7c5a00, 0 6px 12px rgba(0, 0, 0, .45), 0 0 0 26px rgba(255, 193, 7, 0); }
 }
-/* Ripple ring: starts at the rim and expands outward while fading, on the
-   same 2.4s loop as the soft halo spread above it. */
+
 #insertBtn::after {
     content: "";
     position: absolute;
@@ -781,9 +715,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     70% { opacity: 0; }
     100% { transform: scale(1.45); opacity: 0; }
 }
-/* Vendo proven unreachable by the last rates fetch: dim the coin and park
-   its ripples so INSERT COIN does not invite a tap that can only fail.
-   Cleared by the next successful rates response (see paintCoinHealth). */
+
 #insertBtn.vendo-down {
     filter: grayscale(.55) brightness(.75);
 }
@@ -800,16 +732,13 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     letter-spacing: .1em;
     margin-top: 3px;
 }
-/* Engraved/stamped lettering: light catch below, dark cut above. Positioned
-   above the ::before shimmer and the ::after ripple. */
+
 #insertBtn .coin-peso, #insertBtn .coin-label {
     position: relative;
     z-index: 1;
     text-shadow: 0 1px 0 rgba(255, 255, 255, .5), 0 -1px 1px rgba(90, 58, 0, .55);
 }
-/* Narrow phones: the coin still grows (104 -> 118px), just short of the full
-   132px so it does not crowd the voucher field. Placed AFTER the base rule --
-   the earlier 360px query in this file cannot override it at equal weight. */
+
 @media (max-width: 360px) {
     #insertBtn {
         width: 118px;
@@ -820,27 +749,16 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     }
 }
 
-/* 4) Hairline rule: drawn by .hero::below so it tints with the halo
-   (gold live, red on login + paused) instead of being fixed gold. */
 #view-login .hero, #view-status .hero, #view-paused .hero {
     padding-top: 14px;
     border-radius: 0 0 12px 12px;
 }
 
-/* 5) EXTEND reads positive, PAUSE reads reversible. Upstream painted PAUSE
-   a solid destructive red of the same weight as EXTEND, so the rare choice
-   looked like the primary one. An outline that fills on hover/press instead.
-   Kept as an id rule: it has to beat .btn / .btn-danger from base.css. */
 #pauseTimeBtn {
-    /* Filled, not an outline. An outline made the rare choice (pause) look
-       unavailable next to the solid green EXTEND, and the customer reads
-       that as "disabled". Same red as upstream. */
+
     background-color: #c0392b;
     border-color: #c0392b;
-    /* .btn carries color:#212529 from base.css, which is near-black on this
-       red. It was legible on Android's lighter rendering and effectively
-       invisible on iPhone. Explicit, and kept out of the :hover/:active
-       pairs below so the label never darkens on press either. */
+
     color: #fff;
 }
 #pauseTimeBtn:hover,
@@ -866,12 +784,9 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     font-weight: 700;
 }
 
-/* Coin focus: dim everything under a veil except the coin panel + rates. */
 #coinDim {
     position: fixed;
-    /* Longhand before the shorthand: Safari only got `inset` in 14.1, and on
-       iPhone 14.0 and earlier the shorthand is dropped whole, leaving the
-       overlay with no offsets and no size. */
+
     top: 0; right: 0; bottom: 0; left: 0;
     inset: 0;
     background: rgba(0, 0, 0, .65);
@@ -881,10 +796,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 body.coin-focus #coinDim {
     display: block;
 }
-/* 3) Coin-slot halo: while the paid panel is open, a slow gold ring tells
-   the customer the machine is waiting on them. */
-/* No rule: the panel breathes with a soft downward glow only, and the
-   padding keeps the gauge and buttons off the edge. */
+
 body.coin-focus #coinPanel {
     padding: 0 14px 14px 14px;
     border-radius: 0 0 12px 12px;
@@ -899,29 +811,18 @@ body.coin-focus #coinPanel {
     50% { box-shadow: 0 8px 28px rgba(255,193,7,.14); }
 }
 
-/* Both the panel and the rate list sit above the #coinDim veil, and the
-   z-index is shared because 1600 is the one value that clears it: drop it and
-   the veil swallows the panel's own taps. Rates stay undimmed on purpose --
-   a price list the customer cannot read while buying coins is useless, and
-   putting it under the veil read as a broken layer. */
 body.coin-focus #coinPanel,
 body.coin-focus #ratesSection {
     position: relative;
     z-index: 1600;
 }
-/* showCoinPanel moves the panel into the view slot, and the entrance
-   animation leaves a transformed ancestor that traps the panel under the
-   fixed veil (#coinDim is z-1500). Lift the view itself so coin taps land. */
+
 body.coin-focus #view-login,
 body.coin-focus #view-status {
     position: relative;
     z-index: 1601;
 }
-/* Lifted above the veil, the rate list needs its own paint: with no
-   background the 65% black shows through its gaps and the section reads as a
-   hole punched in the page. #3d4044 is the body colour (portal.css), and
-   the radius/padding match the other cards so it does not jump when the coin
-   panel opens. */
+
 body.coin-focus #ratesSection {
     background-color: #3d4044;
     border-radius: 10px;
@@ -971,9 +872,7 @@ hr.foot-hr {
 #view-history,
 #view-bank {
     position: fixed;
-    /* Same Safari 14.1 `inset` story as #coinDim: without the longhand the
-       dialog loses its offsets and renders as a sliver, not a fullscreen
-       sheet. */
+
     top: 0; right: 0; bottom: 0; left: 0;
     inset: 0;
     z-index: 10001;
@@ -1047,7 +946,7 @@ hr.foot-hr {
     font-size: 12px;
     color: #8a94a0;
 }
-/* Support diagnostics sheet (footer triple-tap). */
+
 .diagbody {
     background: #232a31;
     border: 1px solid #485460;
@@ -1062,7 +961,7 @@ hr.foot-hr {
     max-height: 60vh;
     overflow: auto;
 }
-/* Unified history: section headers, per-row pin button, remember-pw toggle. */
+
 .vhist-sect {
     font-size: 11px;
     font-weight: 700;
@@ -1152,10 +1051,6 @@ hr.foot-hr {
 }
 #coinPanel, #memberSection { margin-top: 14px; }
 
-/* Coin countdown gauge: large bar, timer text inside, traffic-light states. */
-/* showCoinPanel() focuses the title so screen readers announce it. That
-   focus must not draw the UA ring, or the heading reads as a broken
-   button sitting inside the dialog. */
 #coinPanelTitle:focus-visible { outline: 3px solid #4cd137; outline-offset: 2px; border-radius: 6px; }
 #coinPanel .progress {
     height: 38px;
@@ -1163,9 +1058,7 @@ hr.foot-hr {
     background: #2c3a47;
     position: relative;
 }
-/* The seconds label is centred on the whole track. Painting it inside the
-   fill centres it on the shrinking bar instead, so it drifts left and clips
-   near 0%. */
+
 #progressLabel {
     position: absolute;
     top: 0; right: 0; bottom: 0; left: 0;
@@ -1189,54 +1082,42 @@ hr.foot-hr {
 #progressDiv.time-half { background-color: #e67e22 !important; }
 #progressDiv.time-low { background-color: #e74c3c !important; }
 
-/* Motion + keyboard: kill infinite coin animations for vestibular safety,
-   keep a visible focus ring on the coin button for keyboard users. */
 @media (prefers-reduced-motion: reduce) {
 	#insertBtn, #insertBtn::before, #insertBtn::after, #insertBtn .coin-rim, .spinner-ring, .progress-bar-animated, #remainTime.time-low, .vshake, body.coin-focus #coinPanel, body.haze-in .hero::before, body.haze-in .brandmark, body.haze-in [id^="view-"], body.haze-in .footer, .tbox .tnum.tick, .tbox .tnum.roll { animation: none !important; }
-	/* With the ripple animation gone the ring would sit static around the
-	   coin; hide it instead. */
+
 	#insertBtn::after { opacity: 0 !important; }
 	#app .btn:active, #app button:active, #app button.pressed, #app .trial-toggle:active, #app .trial-toggle.pressed, #app .convertlink:active, #app .convertlink.pressed, #app .footer-social:active, #app .footer-social.pressed, #app .metaval-copy:active, #app .metaval-copy.pressed, .boot-retry:active, .boot-retry.pressed, #voucher-toasts .jclose:active, #voucher-toasts .jclose.pressed { transform: none !important; }
 	#bootLoader.boot-fade { transition: none !important; }
 }
 
-/* ---- cosmetic pass: hero haze ---- */
 .hero { position: relative; }
 .hero::before {
     content: "";
     position: absolute;
     left: -34px; right: -34px; top: 0; height: 290px;
-    /* The wash bleeds past the card edge on purpose, but never past the
-       viewport: that is what used to give the page a sideways scroll. */
+
     max-width: 100vw;
-    /* The hairline rides the same box as the wash so the two can never
-       disagree on colour, and they fade in as one thing. */
+
     background:
         linear-gradient(90deg, transparent, var(--haze-line, rgba(255,193,7,.32)) 20%, var(--haze-line, rgba(255,193,7,.32)) 80%, transparent) top center / 100% 2px no-repeat,
         radial-gradient(ellipse at 50% 0%, var(--haze, rgba(255,193,7,.12)), transparent 82%);
     pointer-events: none;
 }
-/* State tell: gold while the session is live, red on login + paused. */
+
 body.haze-gold .hero::before { --haze: rgba(255,193,7,.20); --haze-line: rgba(255,193,7,.46); }
 body.haze-red .hero::before { --haze: rgba(231,76,60,.32); --haze-line: rgba(231,76,60,.68); }
-/* One-shot fade once the boot loader is gone. No loop, a breathing loop
-   next to the always-spinning coin reads as "still loading". */
+
 body.haze-in .hero::before { animation: hazeIn 2.2s cubic-bezier(.22, .61, .36, 1) both; }
 @keyframes hazeIn { from { opacity: 0; } to { opacity: 1; } }
 @-webkit-keyframes hazeIn { from { opacity: 0; } to { opacity: 1; } }
-/* One-shot staggered entrance: brand, active view, footer. */
+
 @keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 @-webkit-keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 body.haze-in .brandmark { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) both; }
 body.haze-in [id^="view-"] { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) 140ms both; }
 body.haze-in .footer { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) 280ms both; }
 .hero > * { position: relative; }
-/* One hairline per card, and it always sits at the top of the card the
-   customer is actually looking at. While the coin panel is open the page
-   hero it was moved out of is an empty box (login) or hidden outright
-   (status), so its hairline would either float ~250px above the panel with
-   nothing between them, or sit on top of the panel's own line. The panel
-   always wins: it is the live card, so the outer rule stands down. */
+
 body.coin-focus #view-login > .hero::before,
 body.coin-focus #view-status > .hero::before { content: none; }
 
@@ -1254,28 +1135,21 @@ body.coin-focus #view-status > .hero::before { content: none; }
 .pausenote b {
     color: #fff;
 }
-/* With the page line stood down, the panel's own line becomes THE line, so
-   it takes the gold buy-signal instead of the view's red. The fade rides the
-   same 2.2s hazeIn so the line and the wash arrive together. */
+
 body.coin-focus #coinPanel .hero::before {
     --haze: rgba(255,193,7,.20);
     --haze-line: rgba(255,193,7,.46);
     animation: hazeIn 2.2s cubic-bezier(.22, .61, .36, 1) both;
 }
-/* Panel line sits flush on the card edge: the login hero's 14px top padding
-   would otherwise push it 14px below the panel it belongs to. */
+
 body.coin-focus #coinSlot-login { margin-top: -14px; }
-/* The coin panel supplies its own bottom spacing. */
+
 body.coin-focus #coinPanel .hero { margin: 0; padding: 18px 0 4px 0; }
-/* The air above the title is that padding. A margin here would collapse
-   straight out of .hero (no top border or padding of its own to stop it)
-   and be absorbed by an ancestor, so the title would sit flush anyway. */
+
 body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
 
 #insertBtn:focus-visible { outline: 3px solid #4cd137; outline-offset: 3px; }
 
-
-/* ---- add time with another code ---- */
 .convertbar {
     margin-top: 14px;
     padding-top: 12px;
@@ -1288,7 +1162,7 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     color: #c9cfd7;
     margin-bottom: 8px;
 }
-/* Subtle centered text button that reveals the code field. */
+
 .convertlink {
     display: block;
     margin: 0 auto;
@@ -1330,7 +1204,6 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     .btn-convert { flex: 1 1 100%; }
 }
 
-/* ---- icon inside a button ---- */
 .btn .bico {
     width: 1em;
     height: 1em;
@@ -1338,9 +1211,6 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     margin-right: 6px;
 }
 
-/* ---- tap-to-copy on the status voucher ---- */
-/* No button: the code IS the target. Underline + dashed offset is the only
-   cue, so it has to be enough without adding chrome to the row. */
 .metaval-copy {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -1352,28 +1222,14 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
 .metaval-copy:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; border-radius: 6px; }
 .metaval-copy:active { opacity: .6; }
 
-/* ================= feel pass =================
-   Nothing here changes layout, colour or copy. It removes stock-Bootstrap tells
-   (blue focus halos, snapping state changes) and gives every state change the
-   same easing the entrance animations already use: cubic-bezier(.22,1,.36,1).
-   Fill-mode is `backwards`, never `both`, on anything new: `both` leaves a
-   transform on the element after it finishes, which makes a stacking context
-   and traps z-indexed children (the coin panel / veil depend on z-index). */
-
-/* -- 1. Focus: one ring colour. Bootstrap's blue halo was stacking on top of
-      the portal's green ring (voucher input) or lingering after a tap (buttons). */
 #app .btn:focus { box-shadow: none; }
 #app .form-control:focus { box-shadow: none; border-color: #4cd137; }
 
-/* -- 2. Buttons: opacity + press shade animate too (DONE enabling used to snap
-      from .65 to 1), and a pressed button darkens a touch so the tap is felt. */
 #app .btn {
     transition: transform 120ms cubic-bezier(.22, 1, .36, 1), opacity .2s ease, filter .12s ease, color .15s ease-in-out, background-color .15s ease-in-out, border-color .15s ease-in-out, box-shadow .15s ease-in-out;
 }
 #app .btn:hover:not(:disabled) { filter: brightness(1.08); }
-/* Press feedback: a clear scale-down plus a white glow ring, so a tap reads
-   as pressed even at arm's length. .pressed is the same state applied by
-   the pointerdown handler in core.js for touch UAs where :active lags. */
+
 #app .btn:active:not(:disabled), #app .btn.pressed:not(:disabled) {
     transform: scale(.96);
     filter: brightness(1.15);
@@ -1387,10 +1243,7 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
 .vhist-row:active { transform: scale(.985); background: #2b333b; }
 .bank-del:active { transform: scale(.94); background: #333d48; }
 #memberSection .member-toggle:active { transform: scale(.99); background: rgba(255, 255, 255, .07); }
-/* Same press feedback for every other button/link-button in the portal:
-   non-.btn buttons, the trial/convert/footer links, the tap-to-copy voucher
-   line, the boot RETRY button and toast close buttons. The coin button
-   keeps its bespoke press (#insertBtn:active) and is excluded here. */
+
 #app button:not(.btn):not(#insertBtn):not(:disabled):active,
 #app button.pressed:not(.btn):not(#insertBtn):not(:disabled),
 #app .trial-toggle:active, #app .trial-toggle.pressed,
@@ -1407,16 +1260,12 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     transition: transform 120ms cubic-bezier(.22, 1, .36, 1), filter .12s ease, box-shadow .12s ease, background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
 }
 
-/* -- 3. Overlays (history / bank). The shared `[id^="view-"]` entrance gave
-      them a 140ms invisible wait on every open. Own, quicker, no delay. */
 body.haze-in #view-history,
 body.haze-in #view-bank {
     animation: sheetIn 260ms cubic-bezier(.22, 1, .36, 1) backwards;
 }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(14px); } }
 
-/* -- 4. Collapsibles open with a short fade-drop instead of snapping, and the
-      member chevron turns instead of swapping glyphs (see toggleBlock). */
 #memberSectionBody,
 #convertBody {
     animation: revealIn 220ms cubic-bezier(.22, 1, .36, 1) backwards;
@@ -1428,12 +1277,9 @@ body.haze-in #view-bank {
 }
 #memberSection .member-toggle[aria-expanded="true"] .member-chev { transform: rotate(90deg); }
 
-/* -- 5. Coin focus: the veil fades in. (Panel rise skipped on purpose: a
-      transform on the panel traps its z-index under the veil.) */
 body.coin-focus #coinDim { animation: dimIn 220ms ease-out; }
 @keyframes dimIn { from { opacity: 0; } }
 
-/* -- 6. Member form: focus ring fades in; the field tint no longer snaps. */
 .memfield {
     outline: 3px solid transparent;
     outline-offset: 2px;
@@ -1441,25 +1287,15 @@ body.coin-focus #coinDim { animation: dimIn 220ms ease-out; }
 }
 .memdiv .memfield input { transition: background-color .15s ease; }
 
-/* -- 7. Countdown gauge colour eases between ok / half / low. */
 #progressDiv { transition: width 1s linear, background-color .4s ease; }
 
-/* -- 8. Rates join the entrance stagger (brand 0, view 140, rates 210, footer
-      280) and a late-arriving table fades in instead of popping. */
 body.haze-in #ratesSection { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1) 210ms backwards; }
 #ratesBody .table-responsive { animation: fadeIn 260ms ease-out backwards; }
 @keyframes fadeIn { from { opacity: 0; } }
 
-/* -- 9. Expiry value. It is read asynchronously (session file, then /status) and
-      lands after the card is already on screen, so the dash it replaces used to
-      be swapped for text in a single frame. A short fade-and-drop makes the
-      arrival read as an update instead of a flicker. `backwards`, transform
-      only: nothing is left behind that could form a stacking context. */
 @keyframes valIn { from { opacity: 0; transform: translateY(-3px); } }
 .metaval.val-in { animation: valIn 220ms cubic-bezier(.22, 1, .36, 1) backwards; }
 
-/* -- 10. Voucher error. jQuery .show() flips it from display:none to a rendered
-      box, which used to drop a whole red line of text under the pill at once. */
 @keyframes errIn { from { opacity: 0; transform: translateY(-4px); } }
 #voucherErr { animation: errIn 200ms cubic-bezier(.22, 1, .36, 1) backwards; }
 
@@ -1472,8 +1308,6 @@ body.haze-in #ratesSection { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1
     #memberSection .member-chev, .memfield { transition: none !important; }
 }
 
-/* Router offline lock. The banner sits outside #app, so it stays readable
-   while the app itself is inert and its controls are disabled. */
 #routerOfflineNotice {
     position: -webkit-sticky;
     position: sticky;

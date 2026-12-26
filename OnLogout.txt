@@ -47,4 +47,20 @@
     };
   };
   :if (!$jfFound) do={ :log warning ("On-Logout(" . $user . "): no session file to mark paused") };
+  # Index file per code: the same phone gets a new MAC on another access
+  # point, so /data/<mac>.txt alone cannot show the paused screen there.
+  # Every browser on the router reads /data/paused-<code>.txt by its stored
+  # code. OnLogin.txt and the expiry scheduler remove this file again.
+  :if ($jfFound) do={
+    :local jfPF ($HSFilePath . "/data/paused-" . $user . ".txt");
+    :if ([:len [/file find name=$jfPF]]=0) do={
+      :do { /file print file=$jfPF where name="dummyfile" } on-error={};
+      :local jfPW 10;
+      :while (($jfPW>0) and ([:len [/file find name=$jfPF]]=0)) do={ :set jfPW ($jfPW-1); :delay 1s };
+    };
+    :do {
+      /file set $jfPF contents=($user . "#paused#" . $jfUntil);
+      :log info ("On-Logout(" . $user . "): pause index [" . $jfPF . "]");
+    } on-error={ :log warning ("On-Logout(" . $user . "): pause index failed [" . $jfPF . "]") };
+  };
 }

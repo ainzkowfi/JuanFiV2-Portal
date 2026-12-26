@@ -44,7 +44,8 @@
 :local jfEvent ("/ip hotspot active remove [find user=$user];\r\n" . \
   "/ip hotspot cookie remove [find user=$user];\r\n" . \
   "/system scheduler remove [find name=$user];\r\n" . \
-  ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n")
+  ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n" . \
+  ":do {/file remove \"$HSFilePath/data/paused-$user.txt\"} on-error={};\r\n")
 
 # --- # Purchased time: create or extend the validity scheduler ---
 # FIX: validity must be >0, and only a live sale comment may start a countdown.
@@ -119,6 +120,13 @@
 };
 :if ($jfPaused) do={
   :set jfOwn true;
+  # The resume can happen on another AP, where this MAC has no data file
+  # yet. Create it before the normal record is written into it.
+  :if ([:len [/file find name=$jfFile]]=0) do={
+    :do { /file print file="$jfFile" where name="dummyfile" } on-error={};
+    :local jfPw 10;
+    :while (($jfPw>0) and ([:len [/file find name=$jfFile]]=0)) do={ :set jfPw ($jfPw-1); :delay 1s };
+  };
   :if ([/system scheduler find name=$user]="") do={
     :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={
       :local jfSp [:find $jfPausedUntil " "];
@@ -144,6 +152,9 @@
     };
   };
   :if ([/system scheduler find name=$user]!="") do={
+    # Point the scheduler's cleanup event at this AP's MAC file, or the
+    # record written here would survive expiry after a resume on a new AP.
+    :do { /system scheduler set [find name=$user] on-event=$jfEvent } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler event refresh failed") };
     :do { /file set "$jfFile" contents=($user . "#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
     :log info ("On-Login(" . $user . "): resumed paused session");
   } else={

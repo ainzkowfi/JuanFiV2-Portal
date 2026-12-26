@@ -302,6 +302,11 @@ function writeDataFile(mac, contents) {
   try { fs.writeFileSync(dataFile(mac), contents); } catch (e) {}
 }
 
+function writeDataFileByName(name, contents) {
+  ensureDataDir();
+  try { fs.writeFileSync(path.join(DATA_DIR, name), contents); } catch (e) {}
+}
+
 function readDataFile(mac) {
   try { return fs.readFileSync(dataFile(mac), "utf8"); } catch (e) { return null; }
 }
@@ -683,6 +688,7 @@ const server = http.createServer(function (req, res) {
         fileContents: readDataFile(mac)
       });
       if (out.contents) { writeDataFile(mac, out.contents); }
+      if (out.index) { writeDataFileByName(out.index.name, out.index.contents); }
     }
     sessions.delete(mac);
     return redirect(res, "/login");

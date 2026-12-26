@@ -264,6 +264,9 @@ function simulatorChecks() {
   eq("logout by the customer does not touch the scheduler", pauseOut.rescheduleSecs, null);
   eq("logout by the customer writes the pause marker", pauseOut.contents,
     "VC111111#paused#" + sim.formatRosTime(now + 60 * 60000));
+  check("logout writes the per-code pause index",
+    pauseOut.index && pauseOut.index.name === "paused-VC111111.txt" && pauseOut.index.contents === pauseOut.contents,
+    JSON.stringify(pauseOut.index));
   const memberOut = sim.onLogout({
     cause: "user logout", user: "member1", hasScheduler: false, fileContents: null
   });
@@ -302,13 +305,19 @@ function simulatorChecks() {
     hasScheduler: true, schedulerIntervalMin: 60,
     schedulerStartedAtMs: now - 10 * 60000,
     fileExists: false,
-    otherFiles: [{ name: "aabbccddeeff.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) }],
+    otherFiles: [
+      { name: "aabbccddeeff.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) },
+      { name: "paused-VC111111.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) }
+    ],
     nowMs: now
   });
   eq("resuming a marker from another MAC writes the normal record",
     multiApResume.contents, "VC111111#" + sim.formatRosTime(now + 50 * 60000));
   check("resuming a marker from another MAC removes the stale marker",
     (multiApResume.removeFiles || []).indexOf("aabbccddeeff.txt") >= 0,
+    JSON.stringify(multiApResume.removeFiles));
+  check("resuming removes the per-code pause index",
+    (multiApResume.removeFiles || []).indexOf("paused-VC111111.txt") >= 0,
     JSON.stringify(multiApResume.removeFiles));
   const multiApRebuild = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
@@ -588,6 +597,9 @@ async function scenarios() {
   const apPaused1 = dataFile(ap1Mac);
   check("multi-ap pause marks the first MAC",
     apPaused1 && apPaused1.indexOf(apCode + "#paused#") === 0, apPaused1);
+  r = await request("GET", "/data/paused-" + apCode + ".txt");
+  eq("multi-ap pause writes the per-code pause index", r.body,
+    apCode + "#paused#" + apPaused1.split("#paused#").pop());
   delete jar.jf_mac;
   await request("GET", "/login");
   const ap2Mac = jar.jf_mac;
@@ -602,6 +614,8 @@ async function scenarios() {
     apFile2 && apFile2.indexOf(apCode + "#") === 0 && apFile2.indexOf("#paused#") < 0, apFile2);
   r = await request("GET", "/data/" + ap1Mac.split(":").join("") + ".txt");
   eq("the first AP data file is gone", r.body, "not found");
+  r = await request("GET", "/data/paused-" + apCode + ".txt");
+  eq("resume removes the per-code pause index", r.body, "not found");
 
   // Settings and site id are what the portal reads at boot.
   r = await request("GET", "/settings.json");

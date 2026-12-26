@@ -1,15 +1,11 @@
 <!DOCTYPE html>
-<!-- JuanFiV2 single-file portal: probes the client status on load and renders
-     the matching view (login / status) document.write-style.
-     Rates inline in the body. Preview: /portal/ (?state=login|status
-     plus ?dbg=1, state override is dev-only since it bypasses real status).
-     Router files (login/status/logout.html) are thin shells over this app. -->
+
 <html lang="en">
 
 <head>
-	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-	<link rel="stylesheet" href="assets/css/core.css?v=b4774baa">
-	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
+	<link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
+	<link rel="stylesheet" href="assets/css/core.css?v=860f6966">
+	<link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -20,10 +16,7 @@
 	<meta name="apple-mobile-web-app-capable" content="yes">
 	<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 	<script src="assets/js/md5.js?v=dfee057d"></script>
-	<script>
-		// Shared globals: router shells set these BEFORE this file loads;
-		// standalone (preview) falls back to the samples below.
-		window.PAGE = window.PAGE || "login";
+	<script>window.PAGE = window.PAGE || "login";
 		window.mac = window.mac || "AA:BB:CC:DD:EE:FF";
 		window.uIp = window.uIp || "10.0.0.1";
 		window.loginError = window.loginError || "";
@@ -42,9 +35,6 @@
 			hotspotAddress = window.hotspotAddress,
 			interfaceName = window.interfaceName;
 
-		// The customer's own code wins over anything the portal prefills or
-		// auto-connects. Bound here, not in core.js: boot() waits for
-		// settings.json, and a customer can start typing before that lands.
 		(function () {
 			var vi = document.getElementById("voucherInput");
 			if (!vi || vi.__touchedBound) { return; }
@@ -54,10 +44,7 @@
 				try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
 			}
 			vi.addEventListener("focus", function () {
-				// A code the portal pre-filled must be REPLACED by typing, not
-				// appended to. Otherwise the box ends up holding the old code
-				// plus the new one, the login is refused, and the old voucher
-				// is what gets auto-connected afterwards.
+
 				try {
 					var cur = String(vi.value || "");
 					if (cur && cur === window.__prefillVoucher) { vi.select(); }
@@ -66,12 +53,7 @@
 			vi.addEventListener("focus", touched);
 			vi.addEventListener("input", touched);
 		})();
-		// Same guard for the member form: opening it or typing account
-		// credentials means the customer is NOT taking the stored voucher, so
-		// the pending voucher auto-connect must never fire underneath them.
-		// Without this, resumeSession()'s auto-login submitted the voucher
-		// about 2s after boot -- mid-typing -- and the customer ended up
-		// logged in with the voucher code instead of their account.
+
 		(function () {
 			function touched() {
 				window.__voucherTouched = true;
@@ -90,7 +72,7 @@
 				head.addEventListener("click", touched);
 			}
 		})();
-	</script>
+</script>
 
 </head>
 
@@ -214,9 +196,7 @@
 		<div id="coinSlot-status"></div>
 	</div>
 
-	<!-- One unified list: saved (banked) codes on top, then recent logins
-	     (vouchers and member accounts). The old separate bank overlay and
-	     its header button were merged into this view. -->
+	
 	<div id="view-history" style="display: none" role="dialog" aria-modal="true" aria-labelledby="histTitle">
 		<div class="histhead">
 			<h2 class="sub" id="histTitle">Login history</h2>
@@ -230,8 +210,7 @@
 		<div id="vhistFull" class="vhistlist"></div>
 	</div>
 
-	<!-- Support sheet: tap the footer version/copyright 3x. Read-only facts
-	     an operator would otherwise ask the customer to screenshot. -->
+	
 	<div id="view-diag" style="display: none" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
 		<div class="histhead">
 			<h2 class="sub" id="diagTitle">Diagnostics</h2>
@@ -273,8 +252,7 @@
 		</div>
 
 		<div id="convertWrap" class="convertbar">
-			<!-- Collapsed by default: it is a separate task from paying, and it
-			     used to sit right under the red CANCEL. -->
+			
 			<button type="button" id="convertToggle" class="convertlink" aria-expanded="false" aria-controls="convertBody" onclick="toggleConvertBlock(); return false">Add time with another code</button>
 			<div id="convertBody" style="display: none;">
 				<div class="convertrow">
@@ -304,19 +282,18 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/pure.js?v=f1b3b0c4"></script>
-		<script src="assets/js/rates.js?v=d2903c36"></script>
-		<script src="assets/js/core.js?v=87613eb3"></script>
-		<script>
-			// Router shells override form actions via globals before this runs.
-			if (window.loginAction) { document.sendin.action = window.loginAction; }
+		<script src="assets/js/pure.js?v=d3997514"></script>
+		<script src="assets/js/rates.js?v=aeda8404"></script>
+		<script src="assets/js/store.js?v=dd7d83b5"></script>
+		<script src="assets/js/net.js?v=7aef35a3"></script>
+		<script src="assets/js/ui.js?v=0c669dda"></script>
+		<script src="assets/js/coin.js?v=bf552bd2"></script>
+		<script src="assets/js/core.js?v=b714433f"></script>
+		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }
 			}
 
-			// Instant submit feedback: the hidden-form submit navigates away,
-			// so a dead/static button reads as "nothing happened". Called
-			// only after CHAP/MD5 checks pass; the submit itself is unchanged.
 			function setSubmitBusy(sel) {
 				var btn = document.querySelector(sel);
 				if (!btn) { return; }
@@ -325,17 +302,23 @@
 				btn.innerHTML = '<span class="spinner-ring btn-spin" aria-hidden="true"></span>Connecting…';
 			}
 
-			// The code this submit actually sent. The router answers a failed
-			// login by re-serving the login page with the error, and that page
-			// has no memory of what was typed, so the code is parked here for
-			// the next load to read.
 			function rememberSubmitted(vc) {
 				try { sessionStorage.setItem("__jfSubmitted", vc); } catch (e) {}
 			}
 
-			// Voucher users carry an empty password by default (firmware
-			// VOUCHER_LOGIN_OPTION=0). The PAP branch pins "" so a previous
-			// member login can't leak its password through the hidden form.
+			function sendRouterLogin(user, password, busySel, chapSecret) {
+				if (window.chapId && typeof hexMD5 === "undefined") {
+					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
+					return false;
+				}
+				document.sendin.username.value = user;
+				try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
+				document.sendin.password.value = window.chapId ? hexMD5(window.chapId + chapSecret + window.chapChallenge) : password;
+				setSubmitBusy(busySel);
+				document.sendin.submit();
+				return false;
+			}
+
 			function doLogin() {
 				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
 				var vc = $("#voucherInput").val() || window.currentVoucher || "";
@@ -354,88 +337,36 @@
 					} catch (e) {}
 					return false;
 				}
-				// A voucher login: forget the member name an earlier member login parked,
-			// or this session's code would be kept out of the voucher box.
+
 			try { sessionStorage.removeItem("__jfMemberLogin"); } catch (e) { }
 			try { sessionStorage.removeItem("__jfMemberPw"); } catch (e) { }
 			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
 				try { if (typeof rememberSubmitted === "function") { rememberSubmitted(vc); } } catch (e) { }
 
-			// No submit parking for a retry: a refused login is never
-			// resubmitted automatically (one reload, then core.js toasts).
 		mergeTempValidity(vc);
-			// The code just submitted IS this phone's voucher from now on. It used
-			// to be adopted only from the status page, so on any router whose
-			// status page does not expose the code the portal kept holding the
-			// PREVIOUS one -- and the next things that reach for it are RESUME and
-			// PAUSE, which put the customer back on the old voucher after they
-			// had typed a new one.
+
 			try { window.voucher = vc; window.currentVoucher = vc; } catch (e) {}
-			// Persist only once the venue scope is known: a write now would land
-			// in the "ERROR SITE ID" bucket that adoptScopedVoucher() never reads.
+
 			try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
-			document.sendin.username.value = vc;
-			// Post-login landing: router redirects to the pre-login URL
-			// (stock dst behavior). Empty = router default (status page).
-			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
-				if (window.chapId && typeof hexMD5 === "undefined") {
-					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
-					return false;
-				}
-				if (window.chapId) {
-					document.sendin.password.value = hexMD5(window.chapId + "" + window.chapChallenge);
-				} else {
-					document.sendin.password.value = "";
-				}
-				setSubmitBusy("#connectBtn");
-				document.sendin.submit();
-				return false;
+			return sendRouterLogin(vc, "", "#connectBtn", "");
 			}
-			// Member form submits through sendin so it hits the router login
-			// URL with CHAP hashing when offered (plain password otherwise).
-			// Wired via onsubmit on the member form above.
+
 						function doLoginMember() {
 				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
 				try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
-			// A member submit is the customer choosing account login over the
-			// stored voucher: cancel any pending voucher auto-connect, and
-			// drop a stale parked voucher submit so a failed member login does
-			// not come back with the old code restored into the voucher box.
+
 			window.__voucherTouched = true;
 			try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
 			try { if (typeof clearSubmittedVoucher === "function") { clearSubmittedVoucher(); } } catch (e) { }
 
-			document.sendin.username.value = document.login.username.value;
-			// A member session is not a voucher. Park the account name so the
-			// status page does not adopt it as this phone's voucher code (that is
-			// what put a member username into the voucher box after logout).
-			try { sessionStorage.setItem("__jfMemberLogin", String(document.login.username.value || "").trim()); } catch (e) { }
-			// Park the password too, transiently: render() on the status page
-			// consumes it into the member history entry (only a SUCCESSFUL
-			// login is recorded) and clears it; a failed login clears it in
-			// core.js, a voucher login clears it below.
-			try { sessionStorage.setItem("__jfMemberPw", String(document.login.password.value || "")); } catch (e) { }
-			try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
-				if (window.chapId && typeof hexMD5 === "undefined") {
-					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
-					return false;
-				}
-				if (window.chapId) {
-					document.sendin.password.value = hexMD5(window.chapId + document.login.password.value + window.chapChallenge);
-				} else {
-					document.sendin.password.value = document.login.password.value;
-				}
-				setSubmitBusy(".memlogin");
-				document.sendin.submit();
-				return false;
+			return sendRouterLogin(document.login.username.value, document.login.password.value, ".memlogin", document.login.password.value);
 			}
-			// Fold purchased minutes into the stored absolute expiry (was inline in login.html).
+
 			function mergeTempValidity(vc) {
 				var validity = getVouchValue(vc, "validity");
 				var tempValidity = getVouchValue(vc, "tempValidity");
 				if (tempValidity != null) {
-					// Non-numeric ESP values used to store "NaN" and poison
-					// later reads, bail instead of writing garbage.
+
 					var addMin = parseInt(tempValidity, 10);
 					if (!isFinite(addMin)) { return; }
 					var currentExpireDate = new Date();
@@ -457,8 +388,7 @@
 
 			$("#clientIp").text(window.uIp);
 			$("#clientMac").text(window.mac);
-			// boot.js injects scripts in order, but a failed core.js means
-			// boot() is undefined, fail loud instead of a stuck loader.
+
 			if (typeof boot === "function") { boot(); }
 			else if (typeof setBootText === "undefined") {
 				var bt = document.getElementById("bootText");
@@ -470,7 +400,7 @@
 				rb.onclick = function () { location.reload(); };
 				if (bt && bt.parentNode) { bt.parentNode.appendChild(rb); }
 			}
-		</script>
+</script>
 
 		<div id="paidNote" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);"></div>
 		<div id="loaderDiv" class="spinner hidden" role="status">

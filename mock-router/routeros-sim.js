@@ -314,7 +314,15 @@ function onLogout(input) {
         until = record.value || "none";
       }
     }
-    return { rescheduleSecs: null, contents: user + "#paused#" + until, reason: "write pause marker" };
+    const marker = user + "#paused#" + until;
+    return {
+      rescheduleSecs: null,
+      contents: marker,
+      // OnLogout also writes data/paused-<code>.txt so the paused screen
+      // shows on every access point, not only the first MAC's data file.
+      index: { name: "paused-" + user + ".txt", contents: marker },
+      reason: "write pause marker"
+    };
   }
   if (cause !== "session timeout") {
     return { rescheduleSecs: null, contents: null, reason: "cause is not a session timeout" };
