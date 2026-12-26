@@ -249,6 +249,13 @@ function simulatorChecks() {
   check("a wiped code with a long limit creates no scheduler",
     wipedBig.scheduler === null, wipedBig.reason);
 
+  // RouterOS reports a customer logout as cause "user request". The old
+  // "user logout" spelling must keep working too.
+  const pauseReq = sim.onLogout({
+    cause: "user request", user: "VC111111", hasScheduler: false,
+    fileContents: "VC111111#none"
+  });
+  eq("cause user request writes pause marker", pauseReq.contents, "VC111111#paused#none");
   const pauseOut = sim.onLogout({
     cause: "user logout", user: "VC111111", hasScheduler: true,
     schedulerStartedAtMs: now, schedulerIntervalMin: 60,
