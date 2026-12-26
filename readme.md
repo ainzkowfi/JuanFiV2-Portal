@@ -169,10 +169,8 @@ that as in use ("pause it there or wait 30s") instead of logging in and
 splitting the remaining time across two phones. PAUSE on the status page ends
 the session, so the code is free for the next device.
 
-PAUSE ends the router session. RouterOS reports a customer logout with
-`$cause = "user request"` (`OnLogout.txt` also accepts the older
-`"user logout"` spelling). `OnLogout.txt` finds the record whose content starts
-with `<code>#` and rewrites it to `<code>#paused#<valid-until>` (or
+PAUSE ends the router session. `OnLogout.txt` rewrites this phone's
+`data/<mac>.txt` record to `<code>#paused#<valid-until>` (or
 `<code>#paused#none` for an unlimited account); the validity scheduler is not
 moved. Any browser on that phone then opens the paused screen from that
 marker, even days later. RESUME logs in with the stored code and `OnLogin.txt`

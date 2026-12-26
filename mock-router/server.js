@@ -658,7 +658,7 @@ const server = http.createServer(function (req, res) {
     if (s) {
       const sch = state.schedulers[s.user];
       const out = routeros.onLogout({
-        cause: "user request",
+        cause: "user logout",
         user: s.user,
         hasScheduler: !!sch,
         schedulerStartedAtMs: sch ? sch.startedAt : undefined,
