@@ -25,6 +25,9 @@
 } on-error={};
 :local iTimeMin [/ip hotspot user get $user limit-uptime];
 :local iUserReg [/system scheduler find name=$user];
+# TEMP DIAG (true-pause-test): verbose pause logs. Remove later.
+:log info ("juanfi-login enter user=[" . $user . "] limit=[" . $iTimeMin . "] usr=[" . $iUsrTime . "]");
+:if ($iUserReg = "") do={ :log info ("juanfi-login debug user=[" . $user . "] scheduler=no") } else={ :log info ("juanfi-login debug user=[" . $user . "] scheduler=yes") };
 
 # --- # This phone's record ---
 # data/<mac>.txt holds "<code>#<valid-until>" (or "<code>#none") and is the
@@ -116,6 +119,8 @@
   } on-error={};
 };
 :if ($jfPaused) do={
+  # TEMP DIAG (true-pause-test): pause marker was found on login.
+  :log info ("juanfi-login debug user=[" . $user . "] pause marker until=[" . $jfPausedUntil . "]");
   :set jfOwn true;
   :if ([/system scheduler find name=$user]="") do={
     :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={
@@ -206,6 +211,8 @@
   } on-error={ :log warning ("On-Login(" . $user . "): scheduler rebuild from [" . $jfFile . "] failed") }
 }
 
+# TEMP DIAG (true-pause-test): show the file this login owns.
+:if ($jfOwn) do={ :log info ("juanfi-login debug user=[" . $user . "] file=[" . $jfFile . "] owned=yes") } else={ :log info ("juanfi-login debug user=[" . $user . "] file=[" . $jfFile . "] owned=no") };
 # --- # No scheduler and no owned record: record an unlimited session ---
 # A code made in Winbox has no sale comment, an account with limit-uptime=0s
 # has no time limit, and a session whose scheduler and record were both

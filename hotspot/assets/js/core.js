@@ -1316,6 +1316,19 @@ function getPauseMarkerPending() {
 	try { if (getSessionValue("__jfPauseHold") == "1") { return true; } } catch (e) {}
 	return false;
 }
+// TEMP DIAG (true-pause-test): verbose pause toasts. Remove this block and
+// its call sites after debugging. Shows key pause facts on screen.
+function jfPauseDiag(msg) {
+	msg = String(msg == null ? "" : msg);
+	try { console.log("[pause-diag] " + msg); } catch (e) {}
+	try { setSessionValue("__jfPauseDiag", msg); } catch (e) {}
+	try {
+		if (window.jQuery && $.toast) {
+			var safe = (typeof escHtml === "function") ? escHtml(msg) : msg;
+			$.toast({ title: "Pause debug", content: safe, type: "info", delay: 10000 });
+		}
+	} catch (e) {}
+}
 // Parse the router pause marker. Format: "<code>#paused#<valid-until>" where
 // valid-until is the scheduler next-run, or "none" for a no-expiry code.
 function parsePauseMarker(str) {
@@ -1350,6 +1363,7 @@ function probePauseState() {
 		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
 			.done(function (data) {
 				var raw = String(data == null ? "" : data).trim();
+				try { window.__jfProbeRaw = raw.slice(0, 180); } catch (e) {}
 				var marker = parsePauseMarker(raw);
 				if (marker) { d.resolve({ marker: marker, record: true }); return; }
 				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
@@ -1879,6 +1893,10 @@ function detectState() {
 				var nowMs = (new Date()).getTime();
 				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
 				var pending = getPauseMarkerPending();
+				// TEMP DIAG (true-pause-test): show what the record read returned.
+				try {
+					jfPauseDiag("login probe file=[" + String(window.__jfProbeRaw || "") + "] marker=[" + (m ? m.code + " " + m.raw : "none") + "] expired=" + mExpired + " pending=" + pending + " record=" + !!(res && res.record));
+				} catch (e) {}
 				if (m && !mExpired) {
 					try { window.__pauseMarker = m; } catch (e) {}
 					d.resolve("paused");
@@ -1994,6 +2012,8 @@ function render(state) {
 // a fresh browser. Only the validity time is known before login; the router
 // keeps the remaining usage time on the hotspot user until RESUME.
 function paintPausedView() {
+	// TEMP DIAG (true-pause-test): confirms the paused screen was reached.
+	try { jfPauseDiag("paused view shown marker=[" + (window.__pauseMarker ? window.__pauseMarker.raw : "none") + "]"); } catch (e) {}
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || "";
 	if (!vc) { try { vc = getActiveVoucher() || voucher || ""; } catch (e) {} }
@@ -2003,27 +2023,75 @@ function paintPausedView() {
 		try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
 		try { prefillVoucherBox(vc); } catch (e) {}
 	}
-	try { $("#pausedVoucher").text(vc || "-"); } catch (e) {}
+	try {
+		$("#pausedVoucher").text(vc || "-");
+		$("#pausedVoucher").attr("title", vc ? "Tap to copy " + vc : "");
+		$("#pausedUp").text("-");
+		$("#pausedDown").text("-");
+	} catch (e) {}
+	// Paused view mirrors the status card: the big boxes count the validity
+	// time left until expiry. Up/Down and used time arrive after RESUME.
+	if (window.__pausedCopyBound !== true) {
+		window.__pausedCopyBound = true;
+		try {
+			var pv = document.getElementById("pausedVoucher");
+			var doCopy = function () {
+				var code = "";
+				try { code = String($("#pausedVoucher").text() || "").trim(); } catch (e) {}
+				if (!code || code === "-") { return; }
+				var done = function (ok) {
+					try { $.toast({ title: ok ? "Copied" : "Copy failed", content: ok ? ("Voucher " + code + " copied") : "Long-press the code above to copy it.", type: ok ? "success" : "error", delay: 2500 }); } catch (e) {}
+				};
+				try {
+					if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); }
+					else { done(false); }
+				} catch (e) { done(false); }
+			};
+			if (pv) {
+				pv.addEventListener("click", doCopy);
+				pv.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") { ev.preventDefault(); doCopy(); } });
+			}
+		} catch (e) {}
+	}
 	paintPausedTimeLeft();
 	try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); } } catch (e) {}
-	window.__pausedTimer = setInterval(paintPausedTimeLeft, 30000);
+	window.__pausedTimer = setInterval(paintPausedTimeLeft, 1000);
 }
 function paintPausedTimeLeft() {
 	var m = window.__pauseMarker || null;
 	var txt = "-";
+	var secs = null;
 	try {
 		if (m && m.noExpiry) {
 			txt = "No expiry";
 		} else if (m && m.validUntil) {
-			if (m.validUntil.getTime() <= new Date().getTime()) {
+			var diff = m.validUntil.getTime() - new Date().getTime();
+			if (diff <= 0) {
 				txt = "expired";
+				try { $("#pausedExpiry").text(txt); } catch (e0) {}
+				try { $("#pausedTime").html(boxesDhms(0)); } catch (e1) {}
 				setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
+				return;
 			} else {
 				txt = formatExpiryLeft(m.validUntil);
+				secs = Math.floor(diff / 1000);
 			}
 		}
-	} catch (e) { txt = "-"; }
-	try { $("#pausedValidUntil").text(txt); } catch (e) {}
+	} catch (e) { txt = "-"; secs = null; }
+	try { $("#pausedExpiry").text(txt); } catch (e) {}
+	try {
+		var box = $("#pausedTime");
+		if (box.length) {
+			if (secs == null) {
+				if (box.text() !== txt) { box.text(txt); }
+			} else if (box.children(".tbox").length != 4) {
+				box.html(boxesDhms(secs));
+			} else {
+				paintCountdownBoxes("#pausedTime", secs);
+			}
+			fitCountdown("#pausedTime");
+		}
+	} catch (e) {}
 }
 
 function tbox(n, one, many) {
@@ -2084,6 +2152,7 @@ function fitCountdown(sel) {
 		$(window).on("resize orientationchange", function () {
 			__fitCache = {};
 			fitCountdown("#remainTime");
+			fitCountdown("#pausedTime");
 			fitBrand();
 		});
 	}
@@ -3837,6 +3906,8 @@ function newLogin() {
 // the paused screen from that router marker, even days later.
 
 function resumePaused() {
+	// TEMP DIAG (true-pause-test): shows the code RESUME will submit.
+	try { jfPauseDiag("resume click code=[" + ((window.__pauseMarker && window.__pauseMarker.code) || voucher || getActiveVoucher() || "") + "]"); } catch (e) {}
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || voucher || getActiveVoucher() || "";
 	if (!vc) {
@@ -3916,6 +3987,8 @@ function pause() {
 	// the logout has been answered (or after a timeout, so a dead router cannot
 	// strand the customer on a silent status page). OnLogout writes the pause
 	// marker during that logout; the login page reads it back.
+	// TEMP DIAG (true-pause-test): shows what PAUSE is about to send.
+	try { jfPauseDiag("pause click code=[" + vc + "] member=" + isMember + " logout=[" + (document.logout && document.logout.action) + "]"); } catch (e) {}
 	var pausedOut = false;
 	var goLogin = function () {
 		if (pausedOut) { return; }
@@ -3927,8 +4000,15 @@ function pause() {
 		var pauseCtl = null;
 		try { pauseCtl = new AbortController(); setTimeout(function () { try { pauseCtl.abort(); } catch (e) {} }, 4000); } catch (e) { pauseCtl = null; }
 		fetch(document.logout.action, { method: "GET", cache: "no-store", signal: pauseCtl ? pauseCtl.signal : undefined })
-			.then(function () { goLogin(); })
-			.catch(function () { goLogin(); });
+			.then(function (resp) {
+				// TEMP DIAG (true-pause-test): shows the logout answer status.
+				try { jfPauseDiag("logout answered status=" + (resp ? resp.status : "none") + " url=[" + (resp && resp.url ? resp.url : "") + "]"); } catch (e) {}
+				goLogin();
+			})
+			.catch(function (err) {
+				try { jfPauseDiag("logout failed err=[" + err + "]"); } catch (e) {}
+				goLogin();
+			});
 	} catch (e) { goLogin(); }
 }
 
