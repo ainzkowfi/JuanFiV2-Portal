@@ -257,14 +257,13 @@ function onLogin(input) {
 
 // ---- OnLogout.txt --------------------------------------------------------
 //
-// "session timeout" nudges the scheduler 5s out. "user request" (RouterOS's
-// real cause when the customer clicks logout; older builds say "user logout")
-// writes the pause marker into this phone's existing record; the scheduler is
-// never rescheduled by PAUSE, so the original valid-until still ends the code.
+// "session timeout" nudges the scheduler 5s out. "user logout" (PAUSE) writes
+// the pause marker into this phone's existing record; the scheduler is never
+// rescheduled by PAUSE, so the original valid-until still ends the code.
 function onLogout(input) {
   input = input || {};
   const cause = String(input.cause == null ? "" : input.cause);
-  if (cause === "user request" || cause === "user logout") {
+  if (cause === "user logout") {
     const user = String(input.user == null ? "" : input.user);
     const record = parseRecord(input.fileContents);
     if (!user || !record || record.user !== user) {
