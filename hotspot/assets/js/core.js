@@ -286,6 +286,8 @@ window.__softSessionRefresh = function () {
 					if (isFinite(secs)) {
 
 						window.__remainSecs = (secs === 0) ? null : secs;
+						window.__remainDeadline = (secs > 0) ? Date.now() + secs * 1000 : null;
+						if (secs === 0 && window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; }
 						if (secs === 0) {
 							$("#remainTime").html("Unlimited");
 						} else if (typeof STATE !== 'undefined' && STATE === "status" && $("#remainTime").length) {

@@ -70,7 +70,7 @@
     var done = false;
     setTimeout(function () { if (!done) { done = true; fail("Portal is taking too long."); } }, 10000);
 
-    fetch("portal.html?v=6ae1b5e7").then(function (r) {
+    fetch("portal.html?v=77b1210f").then(function (r) {
       if (done) { return null; }
       done = true;
       if (!r.ok) { throw 0; }
@@ -84,7 +84,7 @@
       function settle(fn) { if (done) { return; } done = true; fn(); }
 
       setTimeout(function () { settle(function () { fail("Portal is taking too long."); }); }, 10000);
-      x.open("GET", "portal.html?v=6ae1b5e7", true);
+      x.open("GET", "portal.html?v=77b1210f", true);
       try { x.timeout = 8000; } catch (e) {}
       x.onreadystatechange = function () {
         if (x.readyState === 4) {
