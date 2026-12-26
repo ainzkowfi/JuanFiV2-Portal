@@ -175,7 +175,6 @@ var sfxAudio = {};
 var VOUCH_HISTORY_MAX = 30;
 
 var VOUCH_HISTORY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
-var VOUCH_BANK_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 var __vouchPruned = false;
 var __pendingHistPush = [];
 
@@ -208,8 +207,6 @@ var __diagTaps = [];
 	} catch (e) {}
 })();
 
-var VOUCH_BANK_MAX = 50;
-
 if (!window.__histTrapBound) { window.__histTrapBound = true; try {
 document.getElementById('view-history').addEventListener('keydown', function (ev) {
 	if (ev.key !== 'Tab' || !window.__histOpen) { return; }
@@ -221,23 +218,8 @@ document.getElementById('view-history').addEventListener('keydown', function (ev
 });
 } catch (e) {} }
 
-if (!window.__bankTrapBound) { window.__bankTrapBound = true; try {
-document.getElementById('view-bank').addEventListener('keydown', function (ev) {
-	if (ev.key !== 'Tab' || !window.__bankOpen) { return; }
-	var f = Array.prototype.filter.call(this.querySelectorAll('button,[href],[tabindex]:not([tabindex="-1"])'), function (el) { return !el.disabled && el.getAttribute("aria-disabled") !== "true" && el.offsetParent !== null; });
-	if (!f.length) { return; }
-	var first = f[0], last = f[f.length - 1];
-	if (ev.shiftKey && document.activeElement === first) { last.focus(); ev.preventDefault(); }
-	else if (!ev.shiftKey && document.activeElement === last) { first.focus(); ev.preventDefault(); }
-});
-} catch (e) {} }
-
 if (!window.__coinEscBound) { window.__coinEscBound = true; try {
 	document.addEventListener("keydown", function (ev) {
-		if ((ev.key === "Escape" || ev.keyCode === 27) && window.__bankOpen) {
-			try { closeBankView(); } catch (e) {}
-			return;
-		}
 		if ((ev.key === "Escape" || ev.keyCode === 27) && window.__histOpen) {
 			try { closeHistoryView(); } catch (e) {}
 			return;

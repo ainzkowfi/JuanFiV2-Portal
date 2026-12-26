@@ -179,7 +179,6 @@ function pruneVoucherStore() {
 	if (__vouchPruned || histBlocked()) { return; }
 	__vouchPruned = true;
 	try { pruneVoucherList('voucherHistory', VOUCH_HISTORY_MAX, VOUCH_HISTORY_TTL_MS); } catch (e) {}
-	try { pruneVoucherList('voucherBank', VOUCH_BANK_MAX, VOUCH_BANK_TTL_MS); } catch (e) {}
 }
 
 function readJsonList(key) { pruneVoucherStore(); try { var v = JSON.parse(getStorageValue(scopedKey(key)) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -261,17 +260,17 @@ function pushMemberHistory(name, pw) {
 function useHistoryVoucher(vc) {
 	vc = String(vc || "");
 	if (!vc) { return; }
-
 	window.__voucherTouched = true;
 	try { cancelAutoLogin(); } catch (e) {}
-
+	try { prefillVoucherBox(vc); } catch (e) {}
 	try { $("#voucherInput").val(vc); } catch (e) {}
 	try { closeHistoryView(); } catch (e) {}
 	try {
-		if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(vc); }
-		else { var ta = document.createElement('textarea'); ta.value = vc; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} document.body.removeChild(ta); }
+		if (typeof STATE !== "undefined" && STATE !== "login") {
+			if (typeof setPortalState === "function") { setPortalState("login"); }
+		}
 	} catch (e) {}
-	try { $.toast({ title: 'Copied', content: "Voucher copied to clipboard", type: 'success', delay: 2500 }); } catch (e) {}
+	try { if (typeof doLogin === "function") { doLogin(); } } catch (e) {}
 }
 
 function useHistoryMember(entry) {
@@ -315,24 +314,8 @@ function paintVoucherHistory() {
 	if (!box) { return; }
 	if (histBlocked()) { box.textContent = "Login history is unavailable on this network."; return; }
 	var h = getVoucherHistory();
-	var bank = [];
-	try { bank = getVoucherBank(); } catch (e) {}
 	box.innerHTML = "";
-	if (!h.length && !bank.length) { box.textContent = "No saved logins yet."; return; }
-
-	if (bank.length) {
-		var bh = document.createElement('div');
-		bh.className = 'vhist-sect';
-		bh.textContent = 'Saved codes';
-		box.appendChild(bh);
-		bank.forEach(function (e) {
-			box.appendChild(bankCodeRow(e, function () { useBankVoucher(e.v); }));
-		});
-		var rh = document.createElement('div');
-		rh.className = 'vhist-sect';
-		rh.textContent = 'Recent';
-		box.appendChild(rh);
-	}
+	if (!h.length) { box.textContent = "No login history yet."; return; }
 	h.forEach(function (e) {
 		var r = document.createElement('button');
 		r.type = 'button';
@@ -360,38 +343,11 @@ function paintVoucherHistory() {
 			left.appendChild(s);
 		}
 		r.appendChild(left);
-		var cp = document.createElement('span');
-		cp.className = 'vhist-copy';
-		cp.setAttribute('aria-hidden', 'true');
-		cp.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
-		r.appendChild(cp);
 		r.addEventListener('click', function () {
 			if (e.member) { useHistoryMember(e); }
 			else { useHistoryVoucher(e.v); }
 		});
-		var wrap = document.createElement('div');
-		wrap.className = 'vhist-wrap';
-		wrap.appendChild(r);
-
-		if (!e.member) {
-			var saved = false;
-			try { saved = bankHas(e.v); } catch (err) {}
-			var sv = document.createElement('button');
-			sv.type = 'button';
-			sv.className = 'vhist-save';
-			sv.textContent = saved ? 'Saved' : 'Save';
-			sv.setAttribute('aria-label', (saved ? 'Remove ' : 'Save ') + e.v + (saved ? ' from' : ' to') + ' saved codes');
-			sv.addEventListener('click', function (ev) {
-				try { ev.stopPropagation(); } catch (ex) {}
-				try {
-					if (bankHas(e.v)) { removeFromVoucherBank(e.v); }
-					else { addToVoucherBank(e.v); }
-				} catch (ex) {}
-				try { paintVoucherHistory(); } catch (ex) {}
-			});
-			wrap.appendChild(sv);
-		}
-		box.appendChild(wrap);
+		box.appendChild(r);
 	});
 }
 
@@ -411,121 +367,6 @@ function closeHistoryView() {
 	try { document.getElementById('view-history').style.display = "none"; } catch (e) {}
 	window.__histOpen = false;
 	try { if (window.__histOpener && document.contains(window.__histOpener)) { window.__histOpener.focus(); } window.__histOpener = null; } catch (e) {}
-}
-
-function getVoucherBank() { return histBlocked() ? [] : readJsonList('voucherBank'); }
-
-function bankHas(vc) { var b = getVoucherBank(); for (var i = 0; i < b.length; i++) { if (b[i] && b[i].v === vc) { return true; } } return false; }
-
-function addToVoucherBank(vc) {
-	vc = String(vc || "").trim();
-	if (!vc) { return false; }
-	if (histBlocked()) {
-		try { $.toast({ title: "Site ID missing", content: "Failed saving voucher bank. Site ID file is missing.", type: "error", delay: 6000 }); } catch (e) {}
-		return false;
-	}
-	if (bankHas(vc)) { try { $.toast({ title: 'Saved', content: "Voucher already in the bank", type: 'info', delay: 2500 }); } catch (e) {} return true; }
-	var b = getVoucherBank();
-	b.unshift({ v: vc, t: Date.now(), m: String(window.mac || "").toUpperCase() });
-	try { setStorageValue(scopedKey('voucherBank'), JSON.stringify(b.slice(0, VOUCH_BANK_MAX))); } catch (e) {}
-	try { paintVoucherBank(); } catch (e) {}
-	try { paintConvertBank(); } catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
-	try { $.toast({ title: 'Saved', content: "Voucher added to bank", type: 'success', delay: 2500 }); } catch (e) {}
-	return true;
-}
-
-function removeFromVoucherBank(vc) {
-	vc = String(vc || "").trim();
-	if (!vc) { return false; }
-	var b = getVoucherBank();
-	var out = [];
-	for (var i = 0; i < b.length; i++) { if (b[i] && b[i].v !== vc) { out.push(b[i]); } }
-	try { setStorageValue(scopedKey('voucherBank'), JSON.stringify(out)); } catch (e) {}
-	try { paintVoucherBank(); } catch (e) {}
-	try { paintConvertBank(); } catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
-	return out.length !== b.length;
-}
-
-function saveVoucherToBank() {
-	var vc = "";
-	try { vc = String(document.getElementById('bankVoucherInput').value || "").trim(); } catch (e) {}
-	if (!vc) { try { vc = String($("#voucherInput").val() || "").trim(); } catch (e) {} }
-	if (!vc && typeof getActiveVoucher === 'function') { try { vc = getActiveVoucher(); } catch (e) {} }
-	if (vc && addToVoucherBank(vc)) {
-		try { document.getElementById('bankVoucherInput').value = ""; } catch (e) {}
-	}
-}
-
-function useBankVoucher(vc) {
-	vc = String(vc || "");
-	if (!vc) { return; }
-
-	window.__voucherTouched = true;
-	try { cancelAutoLogin(); } catch (e) {}
-	try { $("#voucherInput").val(vc); } catch (e) {}
-	try { closeBankView(); } catch (e) {}
-	try { closeHistoryView(); } catch (e) {}
-	try { if (typeof STATE !== 'undefined' && STATE === 'status') { $.toast({ title: 'Loaded', content: 'Voucher copied to the login field', type: 'info', delay: 2500 }); return; } } catch (e) {}
-	try { if (typeof setPortalState === 'function') { setPortalState('login'); } } catch (e) {}
-}
-
-function bankCodeRow(e, onPick) {
-	var wrap = document.createElement('div');
-	wrap.className = 'bank-row';
-	var r = document.createElement('button');
-	r.type = 'button';
-	r.className = 'vhist-row';
-	var left = document.createElement('span');
-	left.className = 'vhist-left';
-	var c = document.createElement('span');
-	c.className = 'vhist-code';
-	c.textContent = e.v;
-	left.appendChild(c);
-	var sub = "";
-	try { sub = new Date(e.t).toLocaleDateString(); } catch (err) {}
-	if (e.m) { sub += (sub ? " · " : "") + e.m; }
-	if (sub) { var s = document.createElement('span'); s.className = 'vhist-sub'; s.textContent = sub; left.appendChild(s); }
-	r.appendChild(left);
-	r.setAttribute('data-vc', e.v);
-	r.addEventListener('click', onPick);
-	wrap.appendChild(r);
-	var del = document.createElement('button');
-	del.type = 'button';
-	del.className = 'bank-del';
-	del.setAttribute('aria-label', 'Remove voucher ' + e.v);
-	del.textContent = '×';
-	del.addEventListener('click', function (ev) {
-		try { ev.stopPropagation(); } catch (ex) {}
-		removeFromVoucherBank(e.v);
-	});
-	wrap.appendChild(del);
-	return wrap;
-}
-
-function paintVoucherBank() {
-	var box = document.getElementById('vbankFull');
-	if (!box) { return; }
-	if (histBlocked()) { box.textContent = "Voucher bank is unavailable on this network."; return; }
-	var b = getVoucherBank();
-	if (!b.length) { box.textContent = "No saved vouchers yet. Type a voucher code above and press ADD."; return; }
-	box.innerHTML = "";
-	b.forEach(function (e) {
-		box.appendChild(bankCodeRow(e, function () { useBankVoucher(e.v); }));
-	});
-	try { paintConvertBank(); } catch (e) {}
-}
-
-function showBankView() {
-
-	try { showHistoryView(); } catch (e) {}
-}
-
-function closeBankView() {
-	try { document.getElementById('view-bank').style.display = "none"; } catch (e) {}
-	window.__bankOpen = false;
-	try { if (window.__bankOpener && document.contains(window.__bankOpener)) { window.__bankOpener.focus(); } window.__bankOpener = null; } catch (e) {}
 }
 
 function vKey(vc, suffix) { return (vc ? scopedKey(vc + suffix) : null); }
@@ -671,8 +512,8 @@ function wipePortalStorage() {
 	var fixed = ["activeVoucher", "activeVoucher_ts", "isPaused", "jfPausedPending", "forceLogout",
 		"redirectLogin", "ignoreSaveCode", "insertCoinRefreshed",
 		"totalCoinReceived", "reLogin", "selectedVendo", "voucherHistory",
-		"voucherBank", "pendingHistQueue", "lastUp", "lastDown"];
-	var scopedBases = ["activeVoucher", "activeVoucher_ts", "isPaused", "reLogin", "selectedVendo", "voucherHistory", "voucherBank", "lastUp", "lastDown", "wifiRates"];
+		"pendingHistQueue", "lastUp", "lastDown"];
+	var scopedBases = ["activeVoucher", "activeVoucher_ts", "isPaused", "reLogin", "selectedVendo", "voucherHistory", "lastUp", "lastDown", "wifiRates"];
 
 	var perVoucher = /^[A-Za-z0-9][A-Za-z0-9-]{2,31}(remain|tempValidity|validity)(_[^_]+)?$/;
 	function isOurs(k) {

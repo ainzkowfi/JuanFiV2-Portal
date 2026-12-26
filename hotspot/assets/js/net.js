@@ -178,7 +178,7 @@ function liveSyncCheck(fromWake) {
 	if (cur === "login") {
 		try {
 			var ae = document.activeElement;
-			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "bankVoucherInput" || ae.id === "convertVoucherCode")) {
+			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "convertVoucherCode")) {
 				d.resolve();
 				return d.promise();
 			}

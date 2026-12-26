@@ -3,7 +3,7 @@
 
 <head>
 	<link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
-		<link rel="stylesheet" href="assets/css/core.css?v=860f6966">
+		<link rel="stylesheet" href="assets/css/core.css?v=fcb0262c">
 	<link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot - Status</title>
@@ -79,7 +79,7 @@
 					if (isFinite(pAge) && pAge >= 0 && pAge <= 120) { return; }
 				}
 
-				if ((typeof insertingCoin === 'undefined' || !insertingCoin) && !window.__histOpen && !window.__bankOpen) {
+				if ((typeof insertingCoin === 'undefined' || !insertingCoin) && !window.__histOpen) {
 					try { if (typeof window.__softSessionRefresh === "function") { window.__softSessionRefresh(); } } catch (e) {}
 				}
 			}, window.refreshSecs * 1000);
@@ -87,7 +87,7 @@
 	$(endif)
 </script>
 
-	<script src="assets/js/boot.js?v=1122c5ee"></script>
+	<script src="assets/js/boot.js?v=eddc6549"></script>
 
 </body>
 

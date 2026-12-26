@@ -585,18 +585,12 @@ function convertVoucherAction() {
 		if (ok) {
 			clearCoinErr();
 			try { $("#convertVoucherCode").val(""); } catch (e) {}
-			if (window.__convertBankVc) { try { removeFromVoucherBank(window.__convertBankVc); } catch (e) {} window.__convertBankVc = null; }
 			try { $.toast({ title: "Code added", content: "That code's time is now on your session", type: "success", delay: 3500 }); } catch (e) {}
 		} else {
 
 			if (!errCode) {
 				notifyConvertFail("convertVoucher.unsupported");
 				return;
-			}
-
-			if (errCode === "convertVoucher.refused" && window.__convertBankVc) {
-				try { removeFromVoucherBank(window.__convertBankVc); } catch (e) {}
-				window.__convertBankVc = null;
 			}
 			notifyConvertFail("convertVoucher.refused");
 		}
@@ -608,10 +602,6 @@ function convertVoucherAction() {
 		var missing = !xhr || xhr.status === 404 || xhr.status === 0 || !body.trim();
 		var failErrCode = "";
 		try { failErrCode = String((JSON.parse(body) || {}).errorCode || ""); } catch (e) {}
-		if (failErrCode === "convertVoucher.refused" && window.__convertBankVc) {
-			try { removeFromVoucherBank(window.__convertBankVc); } catch (e) {}
-			window.__convertBankVc = null;
-		}
 		notifyConvertFail(missing ? "convertVoucher.unsupported" : "convertVoucher.refused");
 	});
 }

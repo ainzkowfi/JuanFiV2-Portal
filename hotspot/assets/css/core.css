@@ -618,8 +618,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
 }
 #app .btn:active { transform: scale(.98); }
 
-#view-history .vhistlist,
-#view-bank .vhistlist {
+#view-history .vhistlist {
     background: #232a31;
     border: 1px solid #485460;
     border-radius: 12px;
@@ -869,8 +868,7 @@ hr.foot-hr {
     align-items: center;
     justify-content: center;
 }
-#view-history,
-#view-bank {
+#view-history {
     position: fixed;
 
     top: 0; right: 0; bottom: 0; left: 0;
@@ -912,24 +910,6 @@ hr.foot-hr {
     width: 100%;
     text-align: left;
 }
-.bank-row {
-    display: flex;
-    align-items: stretch;
-    gap: 8px;
-}
-.bank-row .vhist-row { flex: 1 1 auto; }
-.bank-del {
-    flex: 0 0 40px;
-    min-height: 48px;
-    border: 1px solid #485460;
-    border-radius: 12px;
-    background: #2b333b;
-    color: #ffb4b4;
-    font-size: 22px;
-    line-height: 1;
-    cursor: pointer;
-}
-.bank-del:hover { background: #333d48; }
 .vhist-left {
     display: flex;
     flex-direction: column;
@@ -962,34 +942,6 @@ hr.foot-hr {
     overflow: auto;
 }
 
-.vhist-sect {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: .08em;
-    text-transform: uppercase;
-    color: #8a94a0;
-    margin: 10px 2px 4px;
-}
-.vhist-wrap {
-    display: flex;
-    align-items: stretch;
-    gap: 6px;
-}
-.vhist-wrap .vhist-row { flex: 1 1 auto; min-width: 0; }
-.vhist-save {
-    flex: none;
-    min-width: 64px;
-    padding: 0 10px;
-    border: 1px solid #485460;
-    border-radius: 8px;
-    background: #232a31;
-    color: #cfd6de;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: transform 120ms cubic-bezier(.22, 1, .36, 1), background-color .15s ease;
-}
-.vhist-save:active { transform: scale(.94); background: #333d48; }
 .vhist-remember {
     display: flex;
     align-items: center;
@@ -1015,25 +967,11 @@ hr.foot-hr {
     padding: 1px 5px;
     margin-top: 2px;
 }
-.vhist-copy {
-    flex: none;
-    color: #8a94a0;
-    display: inline-flex;
-}
-#view-history h2.sub,
-#view-bank h2.sub {
+#view-history h2.sub {
     color: #fff;
     font-size: 16px;
     letter-spacing: normal;
 }
-#convertBank,
-#vbankFull {
-    max-height: 240px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-#convertBank:empty { display: none; }
-#convertBank { text-align: center; color: #8a94a0; font-size: 13px; margin-top: 8px; }
 #totalCoin, #totalTime,
 #remainTime,
 #expirationTime,
@@ -1236,12 +1174,11 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     box-shadow: 0 0 0 2px rgba(255, 255, 255, .65), 0 0 14px rgba(255, 255, 255, .4);
 }
 #app .btn:disabled { cursor: not-allowed; }
-.iconbtn, .vhist-row, .bank-del, #memberSection .member-toggle {
+.iconbtn, .vhist-row, #memberSection .member-toggle {
     transition: transform 120ms cubic-bezier(.22, 1, .36, 1), filter .12s ease, box-shadow .12s ease, background-color .15s ease, border-color .15s ease;
 }
 .iconbtn:active { transform: scale(.94); background: #2b333b; }
 .vhist-row:active { transform: scale(.985); background: #2b333b; }
-.bank-del:active { transform: scale(.94); background: #333d48; }
 #memberSection .member-toggle:active { transform: scale(.99); background: rgba(255, 255, 255, .07); }
 
 #app button:not(.btn):not(#insertBtn):not(:disabled):active,
@@ -1260,8 +1197,7 @@ body.coin-focus #coinPanel .hero .sub { margin-top: 0; }
     transition: transform 120ms cubic-bezier(.22, 1, .36, 1), filter .12s ease, box-shadow .12s ease, background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
 }
 
-body.haze-in #view-history,
-body.haze-in #view-bank {
+body.haze-in #view-history {
     animation: sheetIn 260ms cubic-bezier(.22, 1, .36, 1) backwards;
 }
 @keyframes sheetIn { from { opacity: 0; transform: translateY(14px); } }
@@ -1300,7 +1236,7 @@ body.haze-in #ratesSection { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1
 #voucherErr { animation: errIn 200ms cubic-bezier(.22, 1, .36, 1) backwards; }
 
 @media (prefers-reduced-motion: reduce) {
-    body.haze-in #view-history, body.haze-in #view-bank,
+    body.haze-in #view-history,
     #memberSectionBody, #convertBody,
     body.coin-focus #coinDim,
     body.haze-in #ratesSection, #ratesBody .table-responsive,

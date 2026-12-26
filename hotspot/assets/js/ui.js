@@ -159,7 +159,7 @@ function diagLines() {
 	add('Last error', __diag.lastErr || '-');
 	try {
 		var h = getVoucherHistory();
-		add('History', h.length + ' entries, ' + getVoucherBank().length + ' saved');
+		add('History', h.length + ' entries');
 	} catch (e) { add('History', 'unreadable'); }
 	try {
 		var n = 0;
@@ -787,22 +787,6 @@ function toggleBlock(id) {
 	}
 }
 
-function paintConvertBank() {
-	var box = document.getElementById('convertBank');
-	if (!box) { return; }
-	if (histBlocked()) { box.textContent = "Voucher bank is unavailable on this network."; return; }
-	var b = getVoucherBank();
-	if (!b.length) { box.textContent = "No banked codes."; return; }
-	box.innerHTML = "";
-	b.forEach(function (e) {
-		box.appendChild(bankCodeRow(e, function () {
-			try { $("#convertVoucherCode").val(e.v); } catch (err) {}
-			window.__convertBankVc = e.v;
-			try { convertVoucherAction(); } catch (err) {}
-		}));
-	});
-}
-
 function toggleConvertBlock() {
 	try {
 		var btn = document.getElementById("convertToggle");
@@ -812,7 +796,7 @@ function toggleConvertBlock() {
 		body.style.display = open ? "none" : "";
 		btn.setAttribute("aria-expanded", open ? "false" : "true");
 		if (open) { try { body.getElementsByTagName("input")[0].value = ""; } catch (e) {} }
-		else { try { paintConvertBank(); } catch (e) {} try { body.getElementsByTagName("input")[0].focus(); } catch (e) {} }
+		else { try { body.getElementsByTagName("input")[0].focus(); } catch (e) {} }
 	} catch (e) {}
 	return false;
 }

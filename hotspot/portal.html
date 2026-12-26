@@ -4,7 +4,7 @@
 
 <head>
 	<link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
-	<link rel="stylesheet" href="assets/css/core.css?v=860f6966">
+	<link rel="stylesheet" href="assets/css/core.css?v=fcb0262c">
 	<link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
@@ -202,10 +202,6 @@
 			<h2 class="sub" id="histTitle">Login history</h2>
 			<button type="button" id="histBack" class="btn btn-info" onclick="closeHistoryView(); return false">BACK</button>
 		</div>
-		<div class="voucher-pill" style="margin:0 0 10px;">
-			<input type="text" id="bankVoucherInput" class="form-control" placeholder="Enter voucher code to save" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" aria-label="Voucher code to save">
-			<button type="button" id="bankSaveBtn" class="btn btn-success" onclick="saveVoucherToBank(); return false">ADD</button>
-		</div>
 		<label class="vhist-remember"><input type="checkbox" id="rememberPwToggle" onchange="setRememberMemberPw(this.checked); paintVoucherHistory(); return false;"> Remember member passwords in history (stored on this device)</label>
 		<div id="vhistFull" class="vhistlist"></div>
 	</div>
@@ -256,10 +252,9 @@
 			<button type="button" id="convertToggle" class="convertlink" aria-expanded="false" aria-controls="convertBody" onclick="toggleConvertBlock(); return false">Add time with another code</button>
 			<div id="convertBody" style="display: none;">
 				<div class="convertrow">
-					<input type="text" id="convertVoucherCode" class="convertinput" name="convertVoucherCode" aria-label="Voucher code" placeholder="Voucher code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="done" translate="no" oninput="window.__convertBankVc = null">
+					<input type="text" id="convertVoucherCode" class="convertinput" name="convertVoucherCode" aria-label="Voucher code" placeholder="Voucher code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="done" translate="no">
 					<button type="button" id="convertBtn" class="btn btn-success btn-convert" onclick="convertVoucherAction(); return false">ADD TIME</button>
 				</div>
-				<div id="convertBank" class="vhistlist" style="margin-top:10px;"></div>
 			</div>
 		</div>
 	</div>
@@ -284,11 +279,11 @@
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
 		<script src="assets/js/pure.js?v=d3997514"></script>
 		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=dd7d83b5"></script>
-		<script src="assets/js/net.js?v=7aef35a3"></script>
-		<script src="assets/js/ui.js?v=0c669dda"></script>
-		<script src="assets/js/coin.js?v=bf552bd2"></script>
-		<script src="assets/js/core.js?v=b714433f"></script>
+		<script src="assets/js/store.js?v=c2dd975a"></script>
+		<script src="assets/js/net.js?v=ebb406a4"></script>
+		<script src="assets/js/ui.js?v=1e34ddc4"></script>
+		<script src="assets/js/coin.js?v=eea76fbf"></script>
+		<script src="assets/js/core.js?v=51ecb453"></script>
 		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }

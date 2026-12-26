@@ -209,12 +209,11 @@ sitting in the voucher field.
 
 Login history is one list for both: successful member logins are recorded as
 tagged entries (with a MEMBER badge) and tapping one fills the member form
-instead of the voucher box. Member passwords are saved only when the customer
-ticks **Remember member passwords** in the history view (off by default;
-turning it off scrubs the saved ones), and they live on this device only,
-under the same 90-day prune as voucher codes. The history view also holds the
-saved-codes list (pin a code with **Save**) -- it replaces the old separate
-voucher-bank overlay.
+instead of the voucher box. Tapping a voucher code in the history fills the
+voucher box and submits it to log in. Member passwords are saved only when the
+customer ticks **Remember member passwords** in the history view (off by
+default; turning it off scrubs the saved ones), and they live on this device
+only, under the same 90-day prune as voucher codes.
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints
