@@ -1340,12 +1340,12 @@ function parsePauseMarker(str) {
 }
 // Read this phone's data record. Returns { marker, record }: marker is a
 // parsed pause marker, record says the file held a normal session record
-// instead. While a pause is pending, a missing file is retried briefly: the
-// logout response can land before OnLogout finishes rewriting the record.
+// instead. Always retried briefly: the logout response can land before
+// OnLogout finishes rewriting the record, and a fresh browser has no local
+// pause flag to trigger the retry. A normal record may turn into a marker.
 function probePauseState() {
 	var d = $.Deferred();
-	var pending = getPauseMarkerPending();
-	var left = pending ? 3 : 0;
+	var left = 4;
 	function once(rem) {
 		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
 			.done(function (data) {
@@ -1353,7 +1353,8 @@ function probePauseState() {
 				var marker = parsePauseMarker(raw);
 				if (marker) { d.resolve({ marker: marker, record: true }); return; }
 				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
-				if (!looksRecord && rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
+				// No marker yet: retry a few times in case OnLogout is still writing.
+				if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
 				d.resolve({ marker: null, record: looksRecord });
 			})
 			.fail(function () {
