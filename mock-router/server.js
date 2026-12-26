@@ -310,6 +310,16 @@ function removeDataFile(mac) {
   try { fs.unlinkSync(dataFile(mac)); } catch (e) {}
 }
 
+function listDataFiles() {
+  try {
+    return fs.readdirSync(DATA_DIR).filter(function (f) { return /\.txt$/.test(f); }).map(function (f) {
+      var contents = null;
+      try { contents = fs.readFileSync(path.join(DATA_DIR, f), "utf8"); } catch (e) {}
+      return { name: f, contents: contents };
+    });
+  } catch (e) { return []; }
+}
+
 function mintCode() {
   for (let i = 0; i < 50; i++) {
     const c = "VC" + String(Math.floor(Math.random() * 900000) + 100000);
@@ -610,6 +620,7 @@ const server = http.createServer(function (req, res) {
       const hasScheduler = !!state.schedulers[code];
       // Run the same branch OnLogin.txt would: the file contents, whether a
       // scheduler is created, and how much time the code is credited with.
+      const currentFile = macNoColon(mac) + ".txt";
       const sim = routeros.onLogin({
         user: code,
         limitUptimeMin: limitMin,
@@ -619,6 +630,7 @@ const server = http.createServer(function (req, res) {
         schedulerIntervalMin: hasScheduler ? state.schedulers[code].intervalMin : 0,
         schedulerStartedAtMs: hasScheduler ? state.schedulers[code].startedAt : 0,
         fileContents: readDataFile(mac),
+        otherFiles: listDataFiles().filter(function (f) { return f.name !== currentFile; }),
         nowMs: Date.now()
       });
       if (sim.scheduler) {
@@ -632,6 +644,11 @@ const server = http.createServer(function (req, res) {
         saveState();
       }
       if (sim.contents) { writeDataFile(mac, sim.contents); }
+      if (sim.removeFiles && sim.removeFiles.length) {
+        sim.removeFiles.forEach(function (f) {
+          try { fs.unlinkSync(path.join(DATA_DIR, f)); } catch (e) {}
+        });
+      }
       // The expiry is only ever the scheduler's next-run. With no scheduler
       // the session is unlimited: limit-uptime is a gate, never a countdown,
       // so a wiped code cannot get a fresh expiry from the time left on it.

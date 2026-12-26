@@ -1797,6 +1797,7 @@ function bootRest(earlyDetectP) {
 		// and a logged-in one on the status page. PAUSE and a refresh both come
 		// through the same login path, where resumeSession() shows the CONNECT
 		// toast.
+		try { startLiveSync(); } catch (eLS) {}
 		var ratesPromise = timedStep("Loading Wi-Fi rates", loadRates(), true);
 		var jobs = [ratesPromise];
 		if (state == "login") {
@@ -1880,7 +1881,15 @@ function detectState() {
 				var nowMs = (new Date()).getTime();
 				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
 				var pending = getPauseMarkerPending();
-				if (m && !mExpired) {
+				// A login error means the router just refused RESUME. Show the
+				// login view so resumeSession() can report the error; otherwise
+				// the paused view returns silently and the button looks dead.
+				var hasLoginErr = false;
+				try {
+					hasLoginErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
+						|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
+				} catch (eLE) {}
+				if (m && !mExpired && !hasLoginErr) {
 					try { window.__pauseMarker = m; } catch (e) {}
 					d.resolve("paused");
 					return;
@@ -1925,6 +1934,102 @@ function detectState() {
 	});
 	}
 	return d.promise();
+}
+
+// Live awareness: while the portal is open, re-read the router state and
+// reload when it changed. This keeps an old paused tab (or an old status tab)
+// from staying stale after the same code is resumed, paused or logged out in
+// another tab, browser or access point. Only the router and this phone's data
+// file are read, so no code list is exposed.
+function liveSyncBlocked() {
+	try {
+		if (!bootDone || !STATE) { return true; }
+		if (window.__internalNav || window.__pauseActionBusy || window.__liveSyncReloading) { return true; }
+		if (/[?&]state=/.test(location.search || "")) { return true; }
+		if (document.hidden) { return true; }
+		if (typeof insertingCoin !== "undefined" && insertingCoin) { return true; }
+		if (window.__coinInsertLive) { return true; }
+	} catch (e) { return true; }
+	return false;
+}
+function livePortalState(cb) {
+	$.ajax({ type: "GET", url: "/status", timeout: ROUTER_TIMEOUT, cache: false, dataType: "text" })
+		.done(function (data) {
+			var html = String(data == null ? "" : data);
+			if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") < 0) { cb("status"); return; }
+			var hasErr = false;
+			try {
+				hasErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
+					|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
+			} catch (e) {}
+			if (hasErr) { cb("login"); return; }
+			probePauseState().done(function (res) {
+				var m = res && res.marker;
+				var nowMs = (new Date()).getTime();
+				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
+				if (m && !mExpired) {
+					try { window.__pauseMarker = m; } catch (e) {}
+					cb("paused");
+					return;
+				}
+				cb("login");
+			});
+		})
+		.fail(function () { cb(null); });
+}
+function liveSyncCheck(fromWake) {
+	var d = $.Deferred();
+	if (liveSyncBlocked() || window.__liveSyncBusy) { d.resolve(); return d.promise(); }
+	var cur = STATE;
+	if (!cur) { d.resolve(); return d.promise(); }
+	// A login page is checked on wake/focus only, not on the timer.
+	if (cur === "login" && !fromWake) { d.resolve(); return d.promise(); }
+	if (cur === "login") {
+		try {
+			var ae = document.activeElement;
+			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "bankVoucherInput" || ae.id === "convertVoucherCode")) {
+				d.resolve();
+				return d.promise();
+			}
+		} catch (e) {}
+	}
+	window.__liveSyncBusy = true;
+	var finish = function () { window.__liveSyncBusy = false; d.resolve(); };
+	try {
+		livePortalState(function (next) {
+			try {
+				if (next && next !== cur && !liveSyncBlocked() && STATE === cur) {
+					window.__liveSyncReloading = true;
+					try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); window.__pausedTimer = null; } } catch (e) {}
+					try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
+					window.location.reload();
+				}
+			} catch (e) {}
+			finish();
+		});
+	} catch (e) { finish(); }
+	return d.promise();
+}
+function scheduleLiveSync(delay) {
+	try { if (window.__liveSyncTimer) { clearTimeout(window.__liveSyncTimer); } } catch (e) {}
+	window.__liveSyncTimer = setTimeout(function () {
+		window.__liveSyncTimer = null;
+		liveSyncCheck(false).always(function () {
+			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
+		});
+	}, delay);
+}
+function startLiveSync() {
+	if (window.__liveSyncStarted) { return; }
+	window.__liveSyncStarted = true;
+	var wake = function () { liveSyncCheck(true); };
+	try {
+		document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake(); } });
+		window.addEventListener("focus", wake);
+		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
+		window.addEventListener("online", wake);
+	} catch (e) {}
+	scheduleLiveSync(4000);
 }
 
 // The hero haze doubles as a state tell: gold on the live status view, red on
@@ -3897,6 +4002,7 @@ function resumePaused() {
 		return;
 	}
 	voucher = vc;
+	try { window.__pauseActionBusy = true; } catch (e) {}
 	try { window.currentVoucher = vc; } catch (e) {}
 	try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
 	try { prefillVoucherBox(vc); } catch (e) {}
@@ -3913,6 +4019,7 @@ function pause() {
 	// The code in hand beats the stored one: a login with a new code may not
 	// have been read back from the status page yet.
 	var vc = voucher || getActiveVoucher();
+	try { window.__pauseActionBusy = true; } catch (e) {}
 	// PAUSE tears the coin flow down below (poll stopped, XHRs aborted, coins
 	// zeroed), so the unload guard must come off with it -- otherwise every
 	// later navigation asks to leave and PAUSE looks broken.

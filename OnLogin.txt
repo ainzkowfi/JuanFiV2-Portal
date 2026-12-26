@@ -102,12 +102,14 @@
 # PAUSE rewrites data/<mac>.txt to "<code>#paused#<valid-until>". The login
 # that resumes it must clear that marker before the status page loads. The
 # scheduler was left alone by OnLogout; if it was deleted by hand while
-# paused, rebuild it from the valid-until time the marker kept.
+# paused, rebuild it from the valid-until time the marker kept. The marker
+# can belong to another AP's MAC (same phone, new MAC), so scan every data
+# file for this code's marker instead of reading only this phone's file.
 :local jfPaused false;
 :local jfPausedUntil "";
-:if ([:len [/file find name=$jfFile]]>0) do={
+:foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
   :do {
-    :local jfRecNow [/file get $jfFile contents];
+    :local jfRecNow [/file get $jfId contents];
     :local jfPre ($user . "#paused#");
     :if ([:find $jfRecNow $jfPre]=0) do={
       :set jfPaused true;
@@ -225,3 +227,32 @@
   /file set "$jfFile" contents=("$user#none");
   :log info ("On-Login(" . $user . "): no-scheduler session file [" . $jfFile . "] valid=[none]");
 }
+
+# --- # One record per code: drop records and markers on other MACs ---
+# A resume or a new login on another AP used to leave the first AP's pause
+# marker behind. Returning to that AP then showed a stale paused screen and
+# RESUME failed against the old router session. Once this login has a normal
+# record for this code, remove every other data file that belongs to it.
+:local jfCurOk false;
+:if ([:len [/file find name=$jfFile]]>0) do={
+  :do {
+    :local jfCurTxt [/file get $jfFile contents];
+    :if ([:find $jfCurTxt ($user . "#")]=0) do={
+      :local jfCurP [:find $jfCurTxt ($user . "#paused#")];
+      :if (([:typeof $jfCurP] != "num") or ($jfCurP != 0)) do={ :set jfCurOk true };
+    };
+  } on-error={};
+};
+:if ($jfCurOk) do={
+  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
+    :do {
+      :local jfNm [/file get $jfId name];
+      :if ($jfNm != $jfFile) do={
+        :local jfOther [/file get $jfId contents];
+        :if ([:find $jfOther ($user . "#")]=0) do={
+          :do { /file remove $jfNm; :log info ("On-Login(" . $user . "): removed stale record [" . $jfNm . "]") } on-error={};
+        };
+      };
+    } on-error={};
+  };
+};

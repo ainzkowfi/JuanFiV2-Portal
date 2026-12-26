@@ -140,11 +140,13 @@ function parseComment(comment) {
 //   schedulerStartedAtMs when it started (next-run = start + interval)
 //   fileContents         text of data/<mac>.txt when it exists ("code#date")
 //   fileExists           data/<mac>.txt already exists (when contents unknown)
+//   otherFiles           [{ name, contents }] for data files of other MACs
 //   nowMs                clock used for the next-run stamp
 //
 // output:
 //   contents      text for data/<mac>.txt, or null when the scripts write none
 //   scheduler     null, or { create, intervalMin }
+//   removeFiles   names from otherFiles to delete as stale records for this code
 //   reason        short explanation, useful in test failure output
 function onLogin(input) {
   input = input || {};
@@ -162,7 +164,37 @@ function onLogin(input) {
   // from when it started, not from this login.
   const start = Number(input.schedulerStartedAtMs) || now;
 
+  // Files under data/ for other MACs. OnLogin.txt scans all of them for this
+  // code's pause marker, and removes the stale ones once this login has a
+  // normal record for the code.
+  const otherFiles = (Array.isArray(input.otherFiles) ? input.otherFiles : []).map(function (f, i) {
+    if (f && typeof f === "object") {
+      return { name: String(f.name || ("other-" + i + ".txt")), contents: f.contents == null ? null : String(f.contents) };
+    }
+    return { name: "other-" + i + ".txt", contents: f == null ? null : String(f) };
+  });
+  let otherPaused = null;
+  otherFiles.forEach(function (f) {
+    const r = parseRecord(f.contents);
+    if (r && r.user === user && r.paused) { otherPaused = r; }
+  });
+  const paused = (record && record.user === user && record.paused) ? record : otherPaused;
+
   const out = { contents: null, scheduler: null, reason: "" };
+  const finish = function () {
+    if (out.contents) {
+      const r = parseRecord(out.contents);
+      if (r && r.user === user && !r.paused) {
+        const rm = [];
+        otherFiles.forEach(function (f) {
+          const fr = parseRecord(f.contents);
+          if (fr && fr.user === user) { rm.push(f.name); }
+        });
+        if (rm.length) { out.removeFiles = rm; }
+      }
+    }
+    return out;
+  };
 
   // First branch: an expiry-bearing code, with or without an extension.
   // `limit` is used only as the >0 gate below; every interval comes from the
@@ -185,34 +217,34 @@ function onLogin(input) {
       out.reason = "create scheduler";
     }
     out.contents = user + "#" + formatRosTime(start + interval * 60000);
-    return out;
+    return finish();
   }
 
   // Paused record: OnLogin.txt puts the normal record back. The scheduler was
   // left alone by OnLogout; if it was deleted by hand while paused, rebuild it
   // from the valid-until the marker kept. A no-expiry marker goes back to
   // "code#none" with no scheduler.
-  if (record && record.user === user && record.paused) {
+  if (paused) {
     if (hasScheduler) {
       const interval = minutes(input.schedulerIntervalMin);
       if (interval > 0) {
         out.contents = user + "#" + formatRosTime(start + interval * 60000);
         out.reason = "resume paused session";
-        return out;
+        return finish();
       }
     }
-    if (record.pausedUntil && record.pausedUntil !== "none") {
-      const until = parseRosTime(record.pausedUntil, now);
+    if (paused.pausedUntil && paused.pausedUntil !== "none") {
+      const until = parseRosTime(paused.pausedUntil, now);
       if (until != null) {
         out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
         out.contents = user + "#" + formatRosTime(until);
         out.reason = "resume paused session (rebuild scheduler)";
-        return out;
+        return finish();
       }
     }
     out.contents = user + "#none";
     out.reason = "resume paused session (no expiry)";
-    return out;
+    return finish();
   }
 
   // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the
@@ -223,7 +255,7 @@ function onLogin(input) {
     if (interval > 0) {
       out.contents = user + "#" + formatRosTime(start + interval * 60000);
       out.reason = "heal missing session file";
-      return out;
+      return finish();
     }
   }
 
@@ -236,7 +268,7 @@ function onLogin(input) {
     if (until != null) {
       out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
       out.reason = "rebuild scheduler from session file";
-      return out;
+      return finish();
     }
   }
 
@@ -248,11 +280,11 @@ function onLogin(input) {
   if (!hasScheduler && !fileExists) {
     out.contents = user + "#none";
     out.reason = "no-expiry session file";
-    return out;
+    return finish();
   }
 
   out.reason = "nothing written";
-  return out;
+  return finish();
 }
 
 // ---- OnLogout.txt --------------------------------------------------------
