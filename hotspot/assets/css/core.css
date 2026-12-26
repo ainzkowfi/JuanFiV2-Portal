@@ -184,8 +184,10 @@ h1, h2, .brand-big, .sub { text-wrap: balance; }
 #app .btn:focus-visible, #app .iconbtn:focus-visible, #app input:focus-visible, #app select:focus-visible, #app .vhist-row:focus-visible { outline: 3px solid #4cd137; outline-offset: 2px; }
 html { color-scheme: dark; }
 
-html { overflow-x: hidden; overflow-x: clip; }
-body { overflow-x: hidden; overflow-x: clip; }
+html { overflow-x: hidden; }
+@supports (overflow: clip) {
+html, body { overflow-x: clip; }
+}
 
 body {
     min-height: 100vh;

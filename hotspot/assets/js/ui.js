@@ -283,13 +283,13 @@ function paintPausedView() {
 					try { $.toast({ title: ok ? "Copied" : "Copy failed", content: ok ? ("Voucher " + code + " copied") : "Long-press the code above to copy it.", type: ok ? "success" : "error", delay: 2500 }); } catch (e) {}
 				};
 				try {
-					if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); }
+					if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(copyTextFallback(code)); }); }
 					else { done(copyTextFallback(code)); }
-				} catch (e) { done(false); }
+				} catch (e) { done(copyTextFallback(code)); }
 			};
 			if (pv) {
 				pv.addEventListener("click", doCopy);
-				pv.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") { ev.preventDefault(); doCopy(); } });
+				pv.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar" || ev.keyCode === 13 || ev.keyCode === 32) { ev.preventDefault(); doCopy(); } });
 			}
 		} catch (e) {}
 	}
@@ -642,7 +642,7 @@ function applyFlags() {
 			if (sv) {
 				sv.addEventListener("click", copyVoucherFromStatus);
 				sv.addEventListener("keydown", function (ev) {
-					if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") { ev.preventDefault(); copyVoucherFromStatus(); }
+					if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar" || ev.keyCode === 13 || ev.keyCode === 32) { ev.preventDefault(); copyVoucherFromStatus(); }
 				});
 			}
 		} catch (e) {}
