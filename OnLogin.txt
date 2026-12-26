@@ -206,11 +206,13 @@
   } on-error={ :log warning ("On-Login(" . $user . "): scheduler rebuild from [" . $jfFile . "] failed") }
 }
 
-# --- # Neither exists: the session is unlimited, so record exactly that ---
-# A code made in Winbox has no sale comment, and a session whose scheduler and
-# record were both deleted has already spent its comment at the first login.
-# Neither may invent a scheduler: "none" is written and no countdown starts.
-:if (($iTimeMin>0) and ([/system scheduler find name=$user]="") and (!$jfOwn)) do={
+# --- # No scheduler and no owned record: record an unlimited session ---
+# A code made in Winbox has no sale comment, an account with limit-uptime=0s
+# has no time limit, and a session whose scheduler and record were both
+# deleted has already spent its comment at the first login. None of them may
+# invent a scheduler: "none" is written and no countdown starts. The record
+# also gives OnLogout a file to turn into the pause marker.
+:if (([/system scheduler find name=$user]="") and (!$jfOwn)) do={
   :if ([/file find name="$HSFilePath/data"]="") do={
     :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
     :local nWait 3;

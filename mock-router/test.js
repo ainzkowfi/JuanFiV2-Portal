@@ -180,6 +180,18 @@ function simulatorChecks() {
   eq("Winbox code writes user#none", noExpiry.contents, "VC222222#none");
   check("Winbox code creates no scheduler", noExpiry.scheduler === null);
 
+  const unlimited = sim.onLogin({
+    user: "VC333333", limitUptimeMin: 0, usrTimeMin: 0, nowMs: now
+  });
+  eq("an unlimited account writes user#none", unlimited.contents, "VC333333#none");
+  check("an unlimited account creates no scheduler", unlimited.scheduler === null);
+  const unlimitedPause = sim.onLogout({
+    cause: "user logout", user: "VC333333", hasScheduler: false,
+    fileContents: "VC333333#none"
+  });
+  eq("pausing an unlimited account writes paused#none", unlimitedPause.contents,
+    "VC333333#paused#none");
+
   const existing = sim.onLogin({
     user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,
     fileExists: true, nowMs: now
@@ -282,6 +294,14 @@ function simulatorChecks() {
   });
   eq("resuming a no-expiry paused session writes none", pausedNone.contents, "VC222222#none");
   check("no-expiry paused resume creates no scheduler", pausedNone.scheduler === null);
+  const pausedUnlimited = sim.onLogin({
+    user: "VC333333", limitUptimeMin: 0, usrTimeMin: 0,
+    fileContents: "VC333333#paused#none", nowMs: now
+  });
+  eq("resuming an unlimited paused session writes none",
+    pausedUnlimited.contents, "VC333333#none");
+  check("unlimited paused resume creates no scheduler",
+    pausedUnlimited.scheduler === null);
 
   eq("comment uptime 1d", sim.parseUptime("1d"), 1440);
   eq("comment uptime none", sim.parseUptime("none"), 0);

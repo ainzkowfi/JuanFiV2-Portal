@@ -240,11 +240,12 @@ function onLogin(input) {
     }
   }
 
-  // Second branch: no scheduler and no record at all -- a Winbox made code, or
-  // a session whose scheduler and file were both deleted and whose sale
-  // comment the first login already consumed. OnLogin.txt records "none" and
-  // creates no scheduler, so nothing restarts a countdown from limit-uptime.
-  if (limit > 0 && !hasScheduler && !fileExists) {
+  // Second branch: no scheduler and no record at all -- a Winbox made code, an
+  // unlimited account (limit-uptime=0s), or a session whose scheduler and file
+  // were both deleted and whose sale comment the first login already consumed.
+  // OnLogin.txt records "none" and creates no scheduler, so nothing restarts a
+  // countdown from limit-uptime and OnLogout has a file to mark on pause.
+  if (!hasScheduler && !fileExists) {
     out.contents = user + "#none";
     out.reason = "no-expiry session file";
     return out;

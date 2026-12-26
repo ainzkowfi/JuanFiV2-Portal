@@ -27,6 +27,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/` | Images, CSS, and static resources |
 | `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack, vendo reachability and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
+| `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `mock-router/test.js` | HTTP-level regression suite against the mock hotspot |
 | `mock-router/unit-test.js` | Unit tests for `hotspot/assets/js/pure.js` |
@@ -102,6 +103,11 @@ line read. It and the validity scheduler back each other up:
 | the scheduler | sets a one-shot scheduler on the date the file names, so the session still ends when it was sold to end |
 | both | writes `code#none` and creates nothing |
 
+An unlimited account (`limit-uptime=0s`) also gets `code#none` and no
+scheduler on its first login. That file is what lets `OnLogout.txt` write
+`code#paused#none` on PAUSE, so the paused screen works for unlimited accounts
+too and shows **No expiry**.
+
 Time is only credited from a live sale comment (the vendo writes one on a
 purchase or extension), never from `limit-uptime`. `limit-uptime` is used only
 as a yes/no gate, so no expiry is ever built from the time left on the user, and
@@ -125,6 +131,36 @@ treat a code in `data/` as known to anyone on the Wi-Fi.
 > be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
 > overwrite it.
 
+## Manual user cleaner
+
+`CleanUsers.rsc` is a separate, manually run script. It is not installed by
+`juanfi-setup.rsc` and is never called by login, logout, or a scheduler.
+
+It starts with `APPLY false`. The first `/import CleanUsers.rsc` run only
+lists candidates and prints a summary; nothing is deleted. Upload the file
+with `APPLY true` to remove the listed users. Each run is capped by
+`MAX_DELETE 100` so one run cannot remove a large batch by mistake.
+
+A user is deleted only when all of these are true:
+
+- local, enabled, non-dynamic user; not `default` and not a `T-` trial user
+- `limit-uptime` is greater than `0s`
+- used `uptime` is at least `limit-uptime` (no time left)
+- no active `/ip hotspot active` session
+- no `/system scheduler` with the user's name
+- comment is empty (an unread sale comment protects an unused voucher)
+- no `data/*.txt` file starts with `<name>#` (protects a paused or valid code)
+
+The script removes only the matching `/ip hotspot user` row. It never removes
+sessions, cookies, schedulers, data files, profiles, or settings. It rechecks
+the user right before delete, in case the user logs in or gets a new sale
+mid-run. Results use the message prefix `juanfi-clean`; view them with
+`/log print where message~"juanfi-clean"`.
+
+Run `:do { /export file=jf-backup-before-clean } on-error={}` before applying.
+RouterOS masks passwords in the export, so keep voucher codes elsewhere too.
+Check `/ip hotspot user print count-only` after the run.
+
 ## One device per code
 
 `shared-users` is left at the stock value of 1 and no take-over happens: a code
@@ -134,8 +170,9 @@ splitting the remaining time across two phones. PAUSE on the status page ends
 the session, so the code is free for the next device.
 
 PAUSE ends the router session. `OnLogout.txt` rewrites this phone's
-`data/<mac>.txt` record to `<code>#paused#<valid-until>`; the validity scheduler
-is not moved. Any browser on that phone then opens the paused screen from that
+`data/<mac>.txt` record to `<code>#paused#<valid-until>` (or
+`<code>#paused#none` for an unlimited account); the validity scheduler is not
+moved. Any browser on that phone then opens the paused screen from that
 marker, even days later. RESUME logs in with the stored code and `OnLogin.txt`
 puts the normal record back. When the original valid-until time passes while
 paused, the scheduler event deletes the data file and the marker. The first
