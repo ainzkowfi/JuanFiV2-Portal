@@ -25,20 +25,34 @@
     }
     return true;
   }
-  function injectScripts(scripts, i) {
-    if (i >= scripts.length) { checkLibs(); return; }
-    var s = scripts[i];
-    var el = document.createElement("script");
-    function next() { injectScripts(scripts, i + 1); }
-    if (s.src) {
-      el.src = s.src;
+  function injectScripts(scripts) {
+    var externals = [];
+    var inlines = [];
+    for (var i = 0; i < scripts.length; i++) {
+      var s = scripts[i];
+      if (s.src) { externals.push(s.src); }
+      else { inlines.push(s.textContent); }
+    }
+    function runInlines() {
+      for (var j = 0; j < inlines.length; j++) {
+        var t = document.createElement("script");
+        t.text = inlines[j];
+        document.body.appendChild(t);
+      }
+    }
+    if (!externals.length) { runInlines(); checkLibs(); return; }
+    var remaining = externals.length;
+    function next() {
+      remaining--;
+      if (remaining <= 0) { runInlines(); checkLibs(); }
+    }
+    for (var k = 0; k < externals.length; k++) {
+      var el = document.createElement("script");
+      el.src = externals[k];
+      try { el.async = false; } catch (e) {}
       el.onload = next;
       el.onerror = next;
       document.body.appendChild(el);
-    } else {
-      el.text = s.textContent;
-      document.body.appendChild(el);
-      next();
     }
   }
   function inject(html) {
@@ -49,14 +63,14 @@
     var host = document.getElementById("app");
     if (!host) { fail("Portal page is empty."); return; }
     host.innerHTML = app.innerHTML;
-    injectScripts(Array.prototype.slice.call(doc.querySelectorAll("script")), 0);
+    injectScripts(Array.prototype.slice.call(doc.querySelectorAll("script")));
   }
 
   if (window.fetch) {
     var done = false;
     setTimeout(function () { if (!done) { done = true; fail("Portal is taking too long."); } }, 10000);
 
-    fetch("portal.html?v=06049daa").then(function (r) {
+    fetch("portal.html?v=6ae1b5e7").then(function (r) {
       if (done) { return null; }
       done = true;
       if (!r.ok) { throw 0; }
@@ -70,7 +84,7 @@
       function settle(fn) { if (done) { return; } done = true; fn(); }
 
       setTimeout(function () { settle(function () { fail("Portal is taking too long."); }); }, 10000);
-      x.open("GET", "portal.html?v=06049daa", true);
+      x.open("GET", "portal.html?v=6ae1b5e7", true);
       try { x.timeout = 8000; } catch (e) {}
       x.onreadystatechange = function () {
         if (x.readyState === 4) {

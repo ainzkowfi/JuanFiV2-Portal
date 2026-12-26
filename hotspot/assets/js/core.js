@@ -607,21 +607,14 @@ function bootRest(earlyDetectP) {
 		render(state);
 
 		try { startLiveSync(); } catch (eLS) {}
-		var ratesPromise = timedStep("Loading Wi-Fi rates", loadRates(), true);
-		var jobs = [ratesPromise];
+		try { hideBoot(); } catch (eHB) {}
+		try { timedStep("Loading Wi-Fi rates", loadRates(), true); } catch (e) {}
 		if (state == "login") {
-			jobs.push(timedStep("Checking session", resumeSession(), true));
+			try { timedStep("Checking session", resumeSession(), true); } catch (e) {}
 		} else if (state != "paused") {
-			jobs.push(timedStep("Loading session", showValidity(), true));
-			jobs.push(timedStep("Checking voucher", validateStatusVoucher(), true));
+			try { timedStep("Loading session", showValidity(), true); } catch (e) {}
+			try { timedStep("Checking voucher", validateStatusVoucher(), true); } catch (e) {}
 		}
-
-		var revealed = false;
-		function revealBoot() { if (revealed) { return; } revealed = true; hideBoot(); }
-		try { if (ratesPromise && ratesPromise.always) { ratesPromise.always(revealBoot); } } catch (e) {}
-		setTimeout(revealBoot, 3000);
-		$.when.apply($, jobs).always(function () {
-		});
 	});
 }
 

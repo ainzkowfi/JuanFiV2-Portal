@@ -101,9 +101,21 @@ function probeCodePauseMarker() {
 	return d.promise();
 }
 
+function pauseProbeRetryWanted() {
+	try { if (getPauseMarkerPending()) { return true; } } catch (e) {}
+	try {
+		var v = parseInt(getSessionValue("__logoutPending"), 10);
+		if (isFinite(v) && v > 0) {
+			var age = Math.floor(Date.now() / 1000) - v;
+			if (age >= 0 && age <= 120) { return true; }
+		}
+	} catch (e2) {}
+	return false;
+}
+
 function probePauseState() {
 	var d = $.Deferred();
-	var left = 4;
+	var left = pauseProbeRetryWanted() ? 4 : 0;
 	function once(rem) {
 		function codeCheck(record, unknown) {
 			probeCodePauseMarker().done(function (cm) {
