@@ -157,6 +157,16 @@ function parsedDate(ms) {
 	return (d instanceof Date && isFinite(d.getTime())) ? d : null;
 }
 
+// A /status response only proves the portal's router is reachable when it
+// looks like one of this portal's own shells. A private Wi-Fi router or a
+// public site can also answer HTTP 200 at the same address.
+function isRouterPortalHtml(html) {
+	var s = String(html == null ? "" : html);
+	if (s.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) { return true; }
+	// Logged-in status shell: require both its title and its voucher span.
+	return s.indexOf("Voucher Hotspot - Status") >= 0 && s.indexOf('id="curV"') >= 0;
+}
+
 function secondsToDhms(seconds) {
 	seconds = Number(seconds);
 	if (!isFinite(seconds) || seconds <= 0) { return "-"; }

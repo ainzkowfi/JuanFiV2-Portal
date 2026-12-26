@@ -1471,3 +1471,38 @@ body.haze-in #ratesSection { animation: riseIn 350ms cubic-bezier(.22, 1, .36, 1
     .metaval.val-in, #voucherErr { animation: none !important; }
     #memberSection .member-chev, .memfield { transition: none !important; }
 }
+
+/* Router offline lock. The banner sits outside #app, so it stays readable
+   while the app itself is inert and its controls are disabled. */
+#routerOfflineNotice {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 0;
+    z-index: 1900;
+    box-sizing: border-box;
+    width: auto;
+    margin: -10px -10px 10px -10px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px 14px;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    background: #7a3e00;
+    border-bottom: 2px solid #f59f00;
+    color: #fff;
+    text-align: center;
+    font-size: 14px;
+    line-height: 1.35;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .38);
+}
+#routerOfflineNotice b { font-size: 15px; }
+body.router-offline #app button,
+body.router-offline #app input,
+body.router-offline #app select,
+body.router-offline #app textarea,
+body.router-offline #app a,
+body.router-offline #app [role="button"] {
+    opacity: .42;
+    filter: grayscale(.45);
+    cursor: not-allowed !important;
+}
+body.router-offline #app button:disabled { cursor: not-allowed; }

@@ -192,6 +192,11 @@ changed in another tab, browser or access point, the page reloads into the
 current view. A failed RESUME now shows the login error (for example "In use")
 instead of hiding it behind the paused screen.
 
+The portal also checks that its own router answers `/status` every few seconds.
+If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
+to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
+unlocks by itself when the router answers again.
+
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:
 the voucher box and the stored active voucher only ever hold codes the vendo

@@ -126,6 +126,17 @@ eqExpr("invalid hour is rejected", "parseValidity('25:00')", null);
 eqExpr("empty is null", "parseValidity('')", null);
 eqExpr("garbage is null", "parseValidity('not a date')", null);
 
+// isRouterPortalHtml
+checkExpr("login shell marker counts as the router portal",
+  "isRouterPortalHtml('<html>IAMNOTLOGINSTRINGPLEASEDONTREMOVE</html>')");
+checkExpr("status shell with both markers counts as the router portal",
+  "isRouterPortalHtml('<title>Voucher Hotspot - Status</title><span id=\"curV\">VC1</span>')");
+checkExpr("a random HTTP 200 page is not the router portal",
+  "!isRouterPortalHtml('<html><title>Private Wi-Fi</title><body>Login</body></html>')");
+checkExpr("the status title alone is not enough",
+  "!isRouterPortalHtml('<title>Voucher Hotspot - Status</title>')");
+checkExpr("null is not the router portal", "!isRouterPortalHtml(null)");
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failed) {
   console.log("\nFailures:");

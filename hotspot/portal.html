@@ -8,7 +8,7 @@
 
 <head>
 	<link rel="stylesheet" href="assets/css/base.css?v=723705a8">
-	<link rel="stylesheet" href="assets/css/core.css?v=eb3614f5">
+	<link rel="stylesheet" href="assets/css/core.css?v=b4774baa">
 	<link rel="stylesheet" href="assets/css/portal.css?v=f9126aba">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
@@ -304,9 +304,9 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/pure.js?v=6261e331"></script>
+		<script src="assets/js/pure.js?v=f1b3b0c4"></script>
 		<script src="assets/js/rates.js?v=d2903c36"></script>
-		<script src="assets/js/core.js?v=8db3474a"></script>
+		<script src="assets/js/core.js?v=87613eb3"></script>
 		<script>
 			// Router shells override form actions via globals before this runs.
 			if (window.loginAction) { document.sendin.action = window.loginAction; }
@@ -337,6 +337,7 @@
 			// VOUCHER_LOGIN_OPTION=0). The PAP branch pins "" so a previous
 			// member login can't leak its password through the hidden form.
 			function doLogin() {
+				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
 				var vc = $("#voucherInput").val() || window.currentVoucher || "";
 				if (vc == "") {
 					$.toast({ title: 'Error', content: 'Please enter your voucher code first', type: 'error', delay: 3000 });
@@ -393,8 +394,9 @@
 			// Member form submits through sendin so it hits the router login
 			// URL with CHAP hashing when offered (plain password otherwise).
 			// Wired via onsubmit on the member form above.
-			function doLoginMember() {
-			try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
+						function doLoginMember() {
+				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
+				try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
 			// A member submit is the customer choosing account login over the
 			// stored voucher: cancel any pending voucher auto-connect, and
 			// drop a stale parked voucher submit so a failed member login does
