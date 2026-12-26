@@ -2024,27 +2024,75 @@ function paintPausedView() {
 		try { if (typeof siteScopeReady === "function" && siteScopeReady()) { setActiveVoucher(vc); } } catch (e) {}
 		try { prefillVoucherBox(vc); } catch (e) {}
 	}
-	try { $("#pausedVoucher").text(vc || "-"); } catch (e) {}
+	try {
+		$("#pausedVoucher").text(vc || "-");
+		$("#pausedVoucher").attr("title", vc ? "Tap to copy " + vc : "");
+		$("#pausedUp").text("-");
+		$("#pausedDown").text("-");
+	} catch (e) {}
+	// Paused view mirrors the status card: the big boxes count the validity
+	// time left until expiry. Up/Down and used time arrive after RESUME.
+	if (window.__pausedCopyBound !== true) {
+		window.__pausedCopyBound = true;
+		try {
+			var pv = document.getElementById("pausedVoucher");
+			var doCopy = function () {
+				var code = "";
+				try { code = String($("#pausedVoucher").text() || "").trim(); } catch (e) {}
+				if (!code || code === "-") { return; }
+				var done = function (ok) {
+					try { $.toast({ title: ok ? "Copied" : "Copy failed", content: ok ? ("Voucher " + code + " copied") : "Long-press the code above to copy it.", type: ok ? "success" : "error", delay: 2500 }); } catch (e) {}
+				};
+				try {
+					if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); }); }
+					else { done(false); }
+				} catch (e) { done(false); }
+			};
+			if (pv) {
+				pv.addEventListener("click", doCopy);
+				pv.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") { ev.preventDefault(); doCopy(); } });
+			}
+		} catch (e) {}
+	}
 	paintPausedTimeLeft();
 	try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); } } catch (e) {}
-	window.__pausedTimer = setInterval(paintPausedTimeLeft, 30000);
+	window.__pausedTimer = setInterval(paintPausedTimeLeft, 1000);
 }
 function paintPausedTimeLeft() {
 	var m = window.__pauseMarker || null;
 	var txt = "-";
+	var secs = null;
 	try {
 		if (m && m.noExpiry) {
 			txt = "No expiry";
 		} else if (m && m.validUntil) {
-			if (m.validUntil.getTime() <= new Date().getTime()) {
+			var diff = m.validUntil.getTime() - new Date().getTime();
+			if (diff <= 0) {
 				txt = "expired";
+				try { $("#pausedExpiry").text(txt); } catch (e0) {}
+				try { $("#pausedTime").html(boxesDhms(0)); } catch (e1) {}
 				setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
+				return;
 			} else {
 				txt = formatExpiryLeft(m.validUntil);
+				secs = Math.floor(diff / 1000);
 			}
 		}
-	} catch (e) { txt = "-"; }
-	try { $("#pausedValidUntil").text(txt); } catch (e) {}
+	} catch (e) { txt = "-"; secs = null; }
+	try { $("#pausedExpiry").text(txt); } catch (e) {}
+	try {
+		var box = $("#pausedTime");
+		if (box.length) {
+			if (secs == null) {
+				if (box.text() !== txt) { box.text(txt); }
+			} else if (box.children(".tbox").length != 4) {
+				box.html(boxesDhms(secs));
+			} else {
+				paintCountdownBoxes("#pausedTime", secs);
+			}
+			fitCountdown("#pausedTime");
+		}
+	} catch (e) {}
 }
 
 function tbox(n, one, many) {
@@ -2105,6 +2153,7 @@ function fitCountdown(sel) {
 		$(window).on("resize orientationchange", function () {
 			__fitCache = {};
 			fitCountdown("#remainTime");
+			fitCountdown("#pausedTime");
 			fitBrand();
 		});
 	}

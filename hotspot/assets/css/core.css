@@ -311,7 +311,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     transition: width 1s linear;
 }
 /* Segmented countdown boxes: number on top, unit label inside. */
-#remainTime.timeboxes {
+#remainTime.timeboxes, #pausedTime.timeboxes {
     display: flex;
     justify-content: center;
     align-items: center;
@@ -395,7 +395,7 @@ body { padding-bottom: env(safe-area-inset-bottom); }
     }
 }
 @media (max-width: 360px) {
-    #remainTime.timeboxes {
+    #remainTime.timeboxes, #pausedTime.timeboxes {
         gap: 3px;
     }
     .tbox {
