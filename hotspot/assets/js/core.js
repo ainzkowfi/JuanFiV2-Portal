@@ -1316,6 +1316,19 @@ function getPauseMarkerPending() {
 	try { if (getSessionValue("__jfPauseHold") == "1") { return true; } } catch (e) {}
 	return false;
 }
+// TEMP DIAG (true-pause-test): verbose pause toasts. Remove this block and
+// its call sites after debugging. Shows key pause facts on screen.
+function jfPauseDiag(msg) {
+	msg = String(msg == null ? "" : msg);
+	try { console.log("[pause-diag] " + msg); } catch (e) {}
+	try { setSessionValue("__jfPauseDiag", msg); } catch (e) {}
+	try {
+		if (window.jQuery && $.toast) {
+			var safe = (typeof escHtml === "function") ? escHtml(msg) : msg;
+			$.toast({ title: "Pause debug", content: safe, type: "info", delay: 10000 });
+		}
+	} catch (e) {}
+}
 // Parse the router pause marker. Format: "<code>#paused#<valid-until>" where
 // valid-until is the scheduler next-run, or "none" for a no-expiry code.
 function parsePauseMarker(str) {
@@ -1350,6 +1363,7 @@ function probePauseState() {
 		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
 			.done(function (data) {
 				var raw = String(data == null ? "" : data).trim();
+				try { window.__jfProbeRaw = raw.slice(0, 180); } catch (e) {}
 				var marker = parsePauseMarker(raw);
 				if (marker) { d.resolve({ marker: marker, record: true }); return; }
 				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
@@ -1880,6 +1894,10 @@ function detectState() {
 				var nowMs = (new Date()).getTime();
 				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
 				var pending = getPauseMarkerPending();
+				// TEMP DIAG (true-pause-test): show what the record read returned.
+				try {
+					jfPauseDiag("login probe file=[" + String(window.__jfProbeRaw || "") + "] marker=[" + (m ? m.code + " " + m.raw : "none") + "] expired=" + mExpired + " pending=" + pending + " record=" + !!(res && res.record));
+				} catch (e) {}
 				if (m && !mExpired) {
 					try { window.__pauseMarker = m; } catch (e) {}
 					d.resolve("paused");
@@ -1995,6 +2013,8 @@ function render(state) {
 // a fresh browser. Only the validity time is known before login; the router
 // keeps the remaining usage time on the hotspot user until RESUME.
 function paintPausedView() {
+	// TEMP DIAG (true-pause-test): confirms the paused screen was reached.
+	try { jfPauseDiag("paused view shown marker=[" + (window.__pauseMarker ? window.__pauseMarker.raw : "none") + "]"); } catch (e) {}
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || "";
 	if (!vc) { try { vc = getActiveVoucher() || voucher || ""; } catch (e) {} }
@@ -3838,6 +3858,8 @@ function newLogin() {
 // the paused screen from that router marker, even days later.
 
 function resumePaused() {
+	// TEMP DIAG (true-pause-test): shows the code RESUME will submit.
+	try { jfPauseDiag("resume click code=[" + ((window.__pauseMarker && window.__pauseMarker.code) || voucher || getActiveVoucher() || "") + "]"); } catch (e) {}
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || voucher || getActiveVoucher() || "";
 	if (!vc) {
@@ -3917,6 +3939,8 @@ function pause() {
 	// the logout has been answered (or after a timeout, so a dead router cannot
 	// strand the customer on a silent status page). OnLogout writes the pause
 	// marker during that logout; the login page reads it back.
+	// TEMP DIAG (true-pause-test): shows what PAUSE is about to send.
+	try { jfPauseDiag("pause click code=[" + vc + "] member=" + isMember + " logout=[" + (document.logout && document.logout.action) + "]"); } catch (e) {}
 	var pausedOut = false;
 	var goLogin = function () {
 		if (pausedOut) { return; }
@@ -3928,8 +3952,15 @@ function pause() {
 		var pauseCtl = null;
 		try { pauseCtl = new AbortController(); setTimeout(function () { try { pauseCtl.abort(); } catch (e) {} }, 4000); } catch (e) { pauseCtl = null; }
 		fetch(document.logout.action, { method: "GET", cache: "no-store", signal: pauseCtl ? pauseCtl.signal : undefined })
-			.then(function () { goLogin(); })
-			.catch(function () { goLogin(); });
+			.then(function (resp) {
+				// TEMP DIAG (true-pause-test): shows the logout answer status.
+				try { jfPauseDiag("logout answered status=" + (resp ? resp.status : "none") + " url=[" + (resp && resp.url ? resp.url : "") + "]"); } catch (e) {}
+				goLogin();
+			})
+			.catch(function (err) {
+				try { jfPauseDiag("logout failed err=[" + err + "]"); } catch (e) {}
+				goLogin();
+			});
 	} catch (e) { goLogin(); }
 }
 

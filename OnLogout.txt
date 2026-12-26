@@ -1,5 +1,8 @@
 # JuanFi - hotspot USER PROFILE (default), On Logout.
 # Reusable-voucher safe: never removes the hotspot user/code.
+# Always log the cause: this shows whether the script runs at all and the
+# exact $cause value the router sends. Filter with message~"juanfi-logout".
+:log info ("juanfi-logout enter user=[" . $user . "] cause=[" . $cause . "]");
 :if ($cause="session timeout") do={
   :local jfNow [/system clock get time];
   # Only act if a validity scheduler exists (no-expiry codes have none).
@@ -23,6 +26,8 @@
     };
   };
   :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
+  # TEMP DIAG (true-pause-test): show the html folder and data file count.
+  :log info ("juanfi-debug logout dir=[" . $HSFilePath . "] datafiles=[" . [:len [/file find name~("^" . $HSFilePath . "/data/")]] . "]");
   :local jfUntil "none";
   :if ([:len [/system scheduler find name=$user]]>0) do={
     :do { :set jfUntil [/system scheduler get $user next-run] } on-error={};
@@ -34,8 +39,11 @@
     :if ($jfNm != "") do={
       :local jfOurs false;
       :do {
-        :if ([:find [/file get $jfId contents] ($user . "#")]=0) do={ :set jfOurs true };
-      } on-error={};
+        :local jfC [/file get $jfId contents];
+        # TEMP DIAG (true-pause-test): show each candidate file and its start.
+        :log info ("juanfi-debug logout file=[" . $jfNm . "] head=[" . [:pick $jfC 0 40] . "]");
+        :if ([:find $jfC ($user . "#")]=0) do={ :set jfOurs true };
+      } on-error={ :log warning ("juanfi-debug logout file=[" . $jfNm . "] read failed") };
       :if ($jfOurs) do={
         :do {
           /file set $jfNm contents=($user . "#paused#" . $jfUntil);
