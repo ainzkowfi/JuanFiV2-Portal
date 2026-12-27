@@ -267,6 +267,33 @@ function simulatorChecks() {
   check("logout writes the per-code pause index",
     pauseOut.index && pauseOut.index.name === "paused-VC111111.txt" && pauseOut.index.contents === pauseOut.contents,
     JSON.stringify(pauseOut.index));
+  // Idle and keepalive timeouts log the phone out without a tap. The portal
+  // must show the paused screen for them too, so the remaining time is kept.
+  const idleOut = sim.onLogout({
+    cause: "idle timeout", user: "VC111111", hasScheduler: true,
+    schedulerStartedAtMs: now, schedulerIntervalMin: 60,
+    fileContents: "VC111111#" + sim.formatRosTime(now + 60 * 60000)
+  });
+  eq("idle timeout writes the pause marker", idleOut.contents,
+    "VC111111#paused#" + sim.formatRosTime(now + 60 * 60000));
+  eq("idle timeout does not touch the scheduler", idleOut.rescheduleSecs, null);
+  check("idle timeout writes the per-code pause index",
+    idleOut.index && idleOut.index.name === "paused-VC111111.txt" && idleOut.index.contents === idleOut.contents,
+    JSON.stringify(idleOut.index));
+  const kaOut = sim.onLogout({
+    cause: "keepalive timeout", user: "VC111111", hasScheduler: false,
+    fileContents: "VC111111#none"
+  });
+  eq("keepalive timeout writes the pause marker", kaOut.contents, "VC111111#paused#none");
+  check("keepalive timeout writes the per-code pause index",
+    kaOut.index && kaOut.index.name === "paused-VC111111.txt" && kaOut.index.contents === kaOut.contents,
+    JSON.stringify(kaOut.index));
+  const otherOut = sim.onLogout({
+    cause: "admin reset", user: "VC111111", hasScheduler: true,
+    schedulerStartedAtMs: now, schedulerIntervalMin: 60,
+    fileContents: "VC111111#none"
+  });
+  eq("an unrelated logout cause writes no pause marker", otherOut.contents, null);
   const memberOut = sim.onLogout({
     cause: "user logout", user: "member1", hasScheduler: false, fileContents: null
   });
