@@ -385,7 +385,7 @@ function setPausedFlag() {
 }
 
 function removePausedFlag() {
-
+	try { removePauseCache(); } catch (ePC) {}
 	try { removeStorageValue('jfPausedPending'); } catch (e) {}
 	try { removeStorageValue('jfPausedCode'); } catch (e) {}
 	try { removeSessionValue("__jfPauseToast"); removeSessionValue("__jfPauseCode"); removeSessionValue("__jfPauseHold"); } catch (e) {}
@@ -426,6 +426,31 @@ function parsePauseMarker(str) {
 	var noExpiry = (!raw || raw === "none");
 	var validUntil = noExpiry ? null : parseValidity(raw);
 	return { code: code, noExpiry: noExpiry, validUntil: validUntil, raw: s };
+}
+
+function pauseCacheKey() { return scopedKey('jfPauseMarker'); }
+
+function savePauseCache(m) {
+	try {
+		if (!m || !m.raw) { return; }
+		var raw = String(m.raw).slice(0, 300);
+		if (!parsePauseMarker(raw)) { return; }
+		setStorageValue(pauseCacheKey(), JSON.stringify({ raw: raw, site: venueScopeSuffix(), at: Date.now() }));
+	} catch (e) {}
+}
+
+function getPauseCache() {
+	try {
+		var t = getStorageValue(pauseCacheKey());
+		if (!t) { return null; }
+		var o = JSON.parse(t);
+		if (!o || !o.raw || String(o.site || "") !== venueScopeSuffix()) { return null; }
+		return parsePauseMarker(String(o.raw));
+	} catch (e) { return null; }
+}
+
+function removePauseCache() {
+	try { removeStorageValue(pauseCacheKey()); } catch (e) {}
 }
 
 function pauseCodeCandidates() {
@@ -504,49 +529,6 @@ function clearAutoLoginTried() {
 	try {
 		for (var m in __memSession) {
 			if (m.indexOf('autoLoginTried') === 0) { delete __memSession[m]; }
-		}
-	} catch (e) {}
-}
-
-function wipePortalStorage() {
-	var fixed = ["activeVoucher", "activeVoucher_ts", "isPaused", "jfPausedPending", "forceLogout",
-		"redirectLogin", "ignoreSaveCode", "insertCoinRefreshed",
-		"totalCoinReceived", "reLogin", "selectedVendo", "voucherHistory",
-		"pendingHistQueue", "lastUp", "lastDown"];
-	var scopedBases = ["activeVoucher", "activeVoucher_ts", "isPaused", "reLogin", "selectedVendo", "voucherHistory", "lastUp", "lastDown", "wifiRates"];
-
-	var perVoucher = /^[A-Za-z0-9][A-Za-z0-9-]{2,31}(remain|tempValidity|validity)(_[^_]+)?$/;
-	function isOurs(k) {
-		if (fixed.indexOf(k) >= 0) { return true; }
-		for (var b = 0; b < scopedBases.length; b++) {
-			if (k === scopedBases[b] || k.indexOf(scopedBases[b] + "_") === 0) { return true; }
-		}
-		return perVoucher.test(k);
-	}
-
-	try {
-		if (typeof localStorage !== 'undefined' && localStorage != null) {
-			var kill = [];
-			for (var i = 0; i < localStorage.length; i++) {
-				var k = localStorage.key(i);
-				if (k != null && isOurs(k)) { kill.push(k); }
-			}
-			for (var j = 0; j < kill.length; j++) { try { localStorage.removeItem(kill[j]); } catch (e) {} }
-		}
-	} catch (e) {}
-
-	try {
-		if (typeof document !== 'undefined' && document.cookie) {
-			var names = [];
-			var parts = document.cookie.split(';');
-			for (var p = 0; p < parts.length; p++) {
-				var c = parts[p];
-				while (c.charAt(0) == ' ') { c = c.substring(1); }
-				var eq = c.indexOf('=');
-				var nm = (eq >= 0) ? c.substring(0, eq) : c;
-				if (nm && isOurs(nm)) { names.push(nm); }
-			}
-			for (var n = 0; n < names.length; n++) { try { removeStorageValue(names[n]); } catch (e) {} }
 		}
 	} catch (e) {}
 }

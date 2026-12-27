@@ -4,9 +4,7 @@
 
 <head>
 	<meta charset="utf-8">
-	<link rel="stylesheet" href="assets/css/base.css?v=f4aa42c1">
-	<link rel="stylesheet" href="assets/css/core.css?v=7b936792">
-	<link rel="stylesheet" href="assets/css/portal.css?v=d89c9915">
+	<link rel="stylesheet" href="assets/css/portal.css?v=7a91cb45">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -119,6 +117,18 @@
 				<button type="button" id="connectBtn" onClick="doLogin(); return false" class="btn btn-info">CONNECT</button>
 			</div>
 			<div id="voucherErr" role="alert"></div>
+		</div>
+
+		<div id="pausedRecoverWrap" style="margin-top: 10px; text-align: center;">
+			<a id="pausedRecoverToggle" class="convertlink" href="#" role="button" aria-expanded="false" aria-controls="pausedRecoverBody" onclick="togglePausedRecovery(); return false;">Paused code? Enter it here</a>
+			<div id="pausedRecoverBody" style="display: none; margin-top: 8px; text-align: left;">
+				<label for="pausedRecoverInput" class="vouchlabel">Paused voucher code</label>
+				<div class="voucher-pill">
+					<input type="text" class="form-control" id="pausedRecoverInput" name="pausedRecover" aria-label="Paused voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ checkPausedCode(); return false; }">
+					<button type="button" id="pausedRecoverBtn" class="btn btn-info" onclick="checkPausedCode(); return false;">CHECK</button>
+				</div>
+				<div id="pausedRecoverErr" role="alert" style="display: none;"></div>
+			</div>
 		</div>
 		
 		<div class="loginopts">
@@ -280,11 +290,11 @@
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
 		<script src="assets/js/pure.js?v=d3997514"></script>
 		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=c2dd975a"></script>
-		<script src="assets/js/net.js?v=38bd8b7a"></script>
-		<script src="assets/js/ui.js?v=8f28b0b0"></script>
-		<script src="assets/js/coin.js?v=eea76fbf"></script>
-		<script src="assets/js/core.js?v=5fa9e58c"></script>
+		<script src="assets/js/store.js?v=9939d1d9"></script>
+		<script src="assets/js/net.js?v=407b5bd0"></script>
+		<script src="assets/js/ui.js?v=f00dec33"></script>
+		<script src="assets/js/coin.js?v=8847c8fd"></script>
+		<script src="assets/js/core.js?v=c1909b25"></script>
 		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }
@@ -307,11 +317,18 @@
 					$.toast({ title: 'Error', content: 'Login library failed to load, please reload and try again', type: 'error', delay: 3000 });
 					return false;
 				}
-				document.sendin.username.value = user;
-				try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
-				document.sendin.password.value = window.chapId ? hexMD5(window.chapId + chapSecret + window.chapChallenge) : password;
-				setSubmitBusy(busySel);
-				document.sendin.submit();
+				var go = function () {
+					document.sendin.username.value = user;
+					try { document.sendin.dst.value = window.loginDst || ""; } catch (e) {}
+					document.sendin.password.value = window.chapId ? hexMD5(window.chapId + chapSecret + window.chapChallenge) : password;
+					setSubmitBusy(busySel);
+					document.sendin.submit();
+				};
+				if (typeof routerSiteGuard === "function") {
+					routerSiteGuard(go);
+					return false;
+				}
+				go();
 				return false;
 			}
 
