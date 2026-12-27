@@ -68,29 +68,11 @@ function loadSettings() {
 			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
 		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
 	}
-	function fetchText(url) {
-		var p = $.Deferred();
-		try {
-			$.ajax({
-				type: "GET",
-				url: url + "?t=" + new Date().getTime(),
-				dataType: "text",
-				timeout: ROUTER_TIMEOUT,
-				cache: false
-			})
-			.done(function (text) { p.resolve(text); })
-			.fail(function () { p.resolve(null); });
-		} catch (e) { p.resolve(null); }
-		return p.promise();
-	}
 
-	// Fetch local and default together instead of waiting for local's 404
-	// first; local still wins when it exists. Only if both absolute URLs
-	// fail do we fall back to the relative chain.
-	$.when(fetchText("/settings.local.json"), fetchText("/settings.json")).done(function (localText, defText) {
-		var pick = (localText != null) ? localText : defText;
-		if (pick != null) { __settingsText = pick; d.resolve(pick); return; }
-		tryOne("settings.local.json", function () { tryOne("settings.json", null); });
+	tryOne("/settings.local.json", function () {
+		tryOne("/settings.json", function () {
+			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
+		});
 	});
 	return d.promise();
 }
@@ -556,31 +538,15 @@ function routerProbeNow() {
 	}
 
 	try {
-		// Reachability probe: ping.txt is just the portal marker, so this
-		// costs a few bytes instead of the whole portal page every 5s. On
-		// request failure (e.g. an upload that predates ping.txt) fall back
-		// to the full portal page check so it can never lock users offline.
 		$.ajax({
 			type: "GET",
-			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
+			url: "/portal.html?jf_conn=" + (new Date()).getTime(),
 			timeout: ROUTER_TIMEOUT,
 			cache: false,
 			dataType: "text"
 		}).done(function (data) {
 			finish(routerResponseIsPortal(data));
-		}).fail(function () {
-			try {
-				$.ajax({
-					type: "GET",
-					url: "/portal.html?jf_conn=" + (new Date()).getTime(),
-					timeout: ROUTER_TIMEOUT,
-					cache: false,
-					dataType: "text"
-				}).done(function (data) {
-					finish(routerResponseIsPortal(data));
-				}).fail(function () { finish(false); });
-			} catch (e3) { finish(false); }
-		});
+		}).fail(function () { finish(false); });
 	} catch (e2) { finish(false); }
 }
 
