@@ -1,28 +1,7 @@
-# JuanFiV2 Portal - manual stale-user cleaner.
-#
-# Run by hand only: /import CleanUsers.rsc
-# This script is not called by setup, OnLogin, OnLogout, or any scheduler.
-#
-# Safe by default: APPLY is false. The first run only lists candidates and
-# counts. Nothing is deleted until APPLY is changed to true.
-#
-# Delete rule (all must pass):
-#   - local, enabled hotspot user (not dynamic, not "default", not "T-" trial)
-#   - limit-uptime is greater than 0s
-#   - used uptime is at least limit-uptime (no time left)
-#   - no active hotspot session
-#   - no validity scheduler with the user's name
-#   - comment is empty (an unread sale comment protects an unused voucher)
-#   - no data/*.txt file starts with "<name>#" (protects paused/normal code)
-#
-# The script removes only the matching /ip hotspot user row. It never removes
-# active sessions, cookies, schedulers, data files, profiles, or settings.
-# It rechecks the user right before delete in case the user changed mid-run.
 
 :local APPLY false;
 :local MAX_DELETE 100;
 
-# --- hotspot html folder (same probe as OnLogin.txt / OnLogout.txt) ---
 :local HSFilePath "";
 :foreach jfCand in={"flash/hotspot"; "hotspot"} do={
   :if ($HSFilePath = "") do={
@@ -32,9 +11,6 @@
 :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
 :local jfDataPrefix ($HSFilePath . "/data/");
 
-# --- codes that still own a data file are protected ---
-# data/<mac>.txt holds "<code>#..." or "<code>#paused#...", so the first token
-# before "#" is the code. Store all codes in one "|code|" string for lookup.
 :local jfProtected "|";
 :local jfProtCount 0;
 :foreach jfFileId in=[/file find] do={
@@ -91,10 +67,8 @@
     :if (($jfDisabled = true) or ($jfDynamic = true)) do={ :set jfEligible false };
     :if (($jfName = "default") or ([:pick $jfName 0 2] = "T-")) do={ :set jfEligible false };
 
-    # Protect unused paid codes: OnLogin clears the comment at first login.
     :if ([:len $jfComment] > 0) do={ :set jfEligible false };
 
-    # No remaining time: limit-uptime is set, and used uptime reached it.
     :if (([:len $jfLim] = 0) or ([:len $jfUp] = 0)) do={
       :set jfEligible false;
     } else={
@@ -123,7 +97,6 @@
           :set jfCapSkipped ($jfCapSkipped + 1);
           :log warning ("juanfi-clean: cap reached, skipped " . $jfName);
         } else={
-          # Recheck right before delete, so a login or new sale is not lost.
           :local jfOk true;
           :if ([:len [/ip hotspot active find user=$jfName]] > 0) do={ :set jfOk false };
           :if ([:len [/system scheduler find name=$jfName]] > 0) do={ :set jfOk false };
