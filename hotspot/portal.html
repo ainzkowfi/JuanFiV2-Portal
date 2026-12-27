@@ -113,7 +113,8 @@
 					<div id="voucherBlock" style="margin-top: 15px;">
 			<label for="voucherInput" class="vouchlabel">Voucher code</label>
 			<div class="voucher-pill">
-				<input type="text" class="form-control" id="voucherInput" name="voucher" aria-label="Voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ doLogin(); return false; }">
+				<input type="text" class="form-control" id="voucherInput" name="voucher" list="voucherHistoryCodes" aria-label="Voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ doLogin(); return false; }">
+				<datalist id="voucherHistoryCodes"></datalist>
 				<button type="button" id="connectBtn" onClick="doLogin(); return false" class="btn btn-info">CONNECT</button>
 			</div>
 			<div id="voucherErr" role="alert"></div>
@@ -278,7 +279,7 @@
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
 		<script src="assets/js/pure.js?v=d3997514"></script>
 		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=1a2799e8"></script>
+		<script src="assets/js/store.js?v=38462660"></script>
 		<script src="assets/js/net.js?v=93aadbcb"></script>
 		<script src="assets/js/ui.js?v=f00dec33"></script>
 		<script src="assets/js/coin.js?v=8847c8fd"></script>

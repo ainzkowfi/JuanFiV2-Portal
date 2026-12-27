@@ -309,7 +309,32 @@ function useHistoryMember(entry) {
 	} catch (e) {}
 }
 
+function paintVoucherAutocomplete() {
+	try {
+		var dl = document.getElementById('voucherHistoryCodes');
+		if (!dl) { return; }
+		var h = [];
+		try { h = getVoucherHistory(); } catch (e) { h = []; }
+		var seen = {};
+		var frag = document.createDocumentFragment();
+		for (var i = 0; h && i < h.length; i++) {
+			var e = h[i];
+			if (!e || e.member || !e.v) { continue; }
+			var v = String(e.v);
+			var k = v.toLowerCase();
+			if (seen[k]) { continue; }
+			seen[k] = true;
+			var opt = document.createElement('option');
+			opt.value = v;
+			frag.appendChild(opt);
+		}
+		dl.textContent = "";
+		dl.appendChild(frag);
+	} catch (e) {}
+}
+
 function paintVoucherHistory() {
+	try { paintVoucherAutocomplete(); } catch (e) {}
 	var box = document.getElementById('vhistFull');
 	if (!box) { return; }
 	if (histBlocked()) { box.textContent = "Login history is unavailable on this network."; return; }
