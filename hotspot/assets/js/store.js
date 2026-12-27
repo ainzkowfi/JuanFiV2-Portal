@@ -428,6 +428,14 @@ function parsePauseMarker(str) {
 	return { code: code, noExpiry: noExpiry, validUntil: validUntil, raw: s };
 }
 
+// Only the shared code index can clock-expire a marker: the validity
+// scheduler deletes that file at the true expiry, so its presence on the
+// router is the truth. The phone clock (and its timezone) can be skewed
+// against the router's, so reject an index marker only 12h past valid-until.
+function pauseIndexClockExpired(m) {
+	try { return !!(m && m.fromIndex && m.validUntil && (m.validUntil.getTime() + 12 * 3600 * 1000 <= Date.now())); } catch (e) { return false; }
+}
+
 function pauseCacheKey() { return scopedKey('jfPauseMarker'); }
 
 function savePauseCache(m) {
@@ -441,16 +449,30 @@ function savePauseCache(m) {
 
 function getPauseCache() {
 	try {
-		var t = getStorageValue(pauseCacheKey());
-		if (!t) { return null; }
-		var o = JSON.parse(t);
-		if (!o || !o.raw || String(o.site || "") !== venueScopeSuffix()) { return null; }
-		return parsePauseMarker(String(o.raw));
+		// The early probe can save before site-id.txt has loaded, under the
+		// ERROR_SITE_ID scope. Accept that scope as a fallback (a cache saved
+		// for a different real venue is still rejected) so it survives the
+		// suffix changing once the site id arrives.
+		var cur = venueScopeSuffix();
+		var keys = [pauseCacheKey()];
+		if (cur !== "ERROR_SITE_ID") { keys.push('jfPauseMarker_ERROR_SITE_ID'); }
+		for (var i = 0; i < keys.length; i++) {
+			var t = getStorageValue(keys[i]);
+			if (!t) { continue; }
+			var o = null;
+			try { o = JSON.parse(t); } catch (eP) { continue; }
+			if (!o || !o.raw) { continue; }
+			if (String(o.site || "") !== cur && String(o.site || "") !== "ERROR_SITE_ID") { continue; }
+			var m = parsePauseMarker(String(o.raw));
+			if (m) { return m; }
+		}
+		return null;
 	} catch (e) { return null; }
 }
 
 function removePauseCache() {
 	try { removeStorageValue(pauseCacheKey()); } catch (e) {}
+	try { removeStorageValue('jfPauseMarker_ERROR_SITE_ID'); } catch (e) {}
 }
 
 function pauseCodeCandidates() {
@@ -466,6 +488,16 @@ function pauseCodeCandidates() {
 	try { add(getSessionValue("__jfPauseCode")); } catch (e) {}
 	try { add(getPausedCode()); } catch (e) {}
 	try { add(getActiveVoucher()); } catch (e) {}
+	// Before site-id.txt loads, scoped reads miss the real venue's keys;
+	// also try the ERROR_SITE_ID scope stored values were written under.
+	try { add(getStorageValue('activeVoucher_ERROR_SITE_ID')); } catch (e) {}
+	try { var pc = getPauseCache(); if (pc) { add(pc.code); } } catch (e) {}
+	try {
+		var hist = getVoucherHistory();
+		for (var hi = 0; hist && hi < hist.length && hi < 5; hi++) {
+			if (hist[hi] && !hist[hi].member) { add(hist[hi].v); }
+		}
+	} catch (e) {}
 	try { add(voucher); } catch (e) {}
 	try { add($("#voucherInput").val()); } catch (e) {}
 	return out;

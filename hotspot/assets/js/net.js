@@ -225,7 +225,7 @@ function livePortalState(cb) {
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
 				var nowMs = (new Date()).getTime();
-				if (m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs) { m = null; }
+				if (pauseIndexClockExpired(m)) { m = null; }
 				if (m) {
 					try { window.__pauseMarker = m; } catch (e) {}
 					try { savePauseCache(m); } catch (eSC) {}
@@ -235,7 +235,7 @@ function livePortalState(cb) {
 				if (res && res.unknown) {
 					var cached = null;
 					try { cached = getPauseCache(); } catch (eGC) {}
-					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() <= nowMs));
+					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() + 12 * 3600 * 1000 <= nowMs));
 					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
 					if (cachedOk) {
 						try { window.__pauseMarker = cached; } catch (eCM) {}

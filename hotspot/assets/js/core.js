@@ -604,18 +604,22 @@ function bootRest(earlyDetectP) {
 	timedStep("Detecting session", earlyDetectP || detectState(), true).done(function (state) {
 		bootStateKnown = true;
 		try { __diag.detectMs = Date.now() - __diag.t0; } catch (e) {}
-		render(state);
+		// The background pause probe can finish before this runs and paint the
+		// paused view; never let the already-resolved "login" overwrite it.
+		var finalState = state;
+		try { if (state == "login" && window.__pauseMarker) { finalState = "paused"; } } catch (ePM2) {}
+		render(finalState);
 
 		try { startLiveSync(); } catch (eLS) {}
 		try { hideBoot(); } catch (eHB) {}
 		try { timedStep("Loading Wi-Fi rates", loadRates(), true); } catch (e) {}
-		if (state == "login") {
+		if (finalState == "login") {
 			// Wait for the background pause probe before any auto-login.
 			var startResume = function () { try { timedStep("Checking session", resumeSession(), true); } catch (e) {} };
 			if (window.__earlyPauseProbe && window.__earlyPauseProbe.done) {
 				window.__earlyPauseProbe.done(function (probeRes) { if (probeRes !== "unknown") { startResume(); } });
 			} else { startResume(); }
-		} else if (state != "paused") {
+		} else if (finalState != "paused") {
 			try { timedStep("Loading session", showValidity(), true); } catch (e) {}
 			try { timedStep("Checking voucher", validateStatusVoucher(), true); } catch (e) {}
 		}
@@ -679,8 +683,9 @@ function detectState() {
 				var m = res && res.marker;
 				var nowMs = (new Date()).getTime();
 				// The MAC file is the router's own truth. Only the shared code
-				// index may outlive the code, so the phone clock rejects just that.
-				var indexExpired = !!(m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs);
+				// index may outlive the code, so the phone clock rejects just
+				// that, after a grace for clock/timezone skew (see store.js).
+				var indexExpired = pauseIndexClockExpired(m);
 				if (indexExpired) { m = null; }
 				var pending = getPauseMarkerPending();
 
@@ -702,7 +707,7 @@ function detectState() {
 					try { window.__pauseProbeUnknown = true; } catch (ePU2) {}
 					var cached = null;
 					try { cached = getPauseCache(); } catch (eGC) {}
-					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() <= nowMs));
+					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() + 12 * 3600 * 1000 <= nowMs));
 					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
 					if (cachedOk) {
 						try { window.__pauseMarker = cached; } catch (eCM) {}
@@ -1144,7 +1149,7 @@ function pauseNow() {
 		probePauseState().done(function (res) {
 			var m = res && res.marker;
 			var nowMs = (new Date()).getTime();
-			var idxExpired = !!(m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs);
+			var idxExpired = pauseIndexClockExpired(m);
 			if (m && !idxExpired) {
 				clearTimeout(hardTimeout);
 				try { window.__pauseMarker = m; } catch (eM) {}
