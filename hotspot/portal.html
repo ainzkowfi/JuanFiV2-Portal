@@ -119,18 +119,6 @@
 			<div id="voucherErr" role="alert"></div>
 		</div>
 
-		<div id="pausedRecoverWrap" style="margin-top: 10px; text-align: center;">
-			<a id="pausedRecoverToggle" class="convertlink" href="#" role="button" aria-expanded="false" aria-controls="pausedRecoverBody" onclick="togglePausedRecovery(); return false;">Paused code? Enter it here</a>
-			<div id="pausedRecoverBody" style="display: none; margin-top: 8px; text-align: left;">
-				<label for="pausedRecoverInput" class="vouchlabel">Paused voucher code</label>
-				<div class="voucher-pill">
-					<input type="text" class="form-control" id="pausedRecoverInput" name="pausedRecover" aria-label="Paused voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ checkPausedCode(); return false; }">
-					<button type="button" id="pausedRecoverBtn" class="btn btn-info" onclick="checkPausedCode(); return false;">CHECK</button>
-				</div>
-				<div id="pausedRecoverErr" role="alert" style="display: none;"></div>
-			</div>
-		</div>
-		
 		<div class="loginopts">
 		<div id="trialWrap" style="display: none; text-align: center; margin-top: 10px;">
 			<a id="trialBtn" class="trial-toggle" href="#">
@@ -294,7 +282,7 @@
 		<script src="assets/js/net.js?v=407b5bd0"></script>
 		<script src="assets/js/ui.js?v=f00dec33"></script>
 		<script src="assets/js/coin.js?v=8847c8fd"></script>
-		<script src="assets/js/core.js?v=c1909b25"></script>
+		<script src="assets/js/core.js?v=9b691e42"></script>
 		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }

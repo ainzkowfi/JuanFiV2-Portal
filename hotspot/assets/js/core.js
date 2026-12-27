@@ -1046,51 +1046,6 @@ function newLogin() {
 	location.reload();
 }
 
-function togglePausedRecovery() {
-	var body = document.getElementById("pausedRecoverBody");
-	var link = document.getElementById("pausedRecoverToggle");
-	if (!body) { return; }
-	var show = (body.style.display === "none" || !body.style.display);
-	body.style.display = show ? "block" : "none";
-	if (link) { link.setAttribute("aria-expanded", show ? "true" : "false"); }
-	if (show) {
-		var inp = document.getElementById("pausedRecoverInput");
-		if (inp && inp.focus) { try { inp.focus(); } catch (e) {} }
-	}
-}
-
-function checkPausedCode() {
-	var input = document.getElementById("pausedRecoverInput");
-	var code = input ? String(input.value || "").trim() : "";
-	var err = document.getElementById("pausedRecoverErr");
-	var say = function (t) { try { if (err) { err.textContent = t || ""; err.style.display = t ? "block" : "none"; } } catch (e) {} };
-	say("");
-	if (!code) { say("Enter your voucher code."); return; }
-	if (code.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(code)) { say("That does not look like a voucher code."); return; }
-	try { if (typeof isMemberUser === "function" && isMemberUser(code)) { say("Member accounts cannot be paused."); return; } } catch (e) {}
-	var go = function () {
-		$.ajax({
-			type: "GET",
-			url: "/data/paused-" + encodeURIComponent(code) + ".txt?query=" + (new Date().getTime()),
-			timeout: ROUTER_TIMEOUT,
-			dataType: "text"
-		}).done(function (data) {
-			var m = parsePauseMarker(data);
-			if (!m || String(m.code).toLowerCase() !== code.toLowerCase()) { say("No paused session found for that code on this Wi-Fi."); return; }
-			try { window.__pauseMarker = m; } catch (e1) {}
-			try { window.__pauseProbeUnknown = false; } catch (e2) {}
-			try { savePauseCache(m); } catch (e3) {}
-			try { setPausedCode(m.code); } catch (e4) {}
-			try { voucher = m.code; window.currentVoucher = m.code; } catch (e5) {}
-			try { render("paused"); } catch (e6) {}
-		}).fail(function (xhr) {
-			if (xhr && xhr.status === 404) { say("No paused session found for that code on this Wi-Fi."); }
-			else { say("Could not check the pause just now. Try again."); }
-		});
-	};
-	if (typeof routerSiteGuard === "function") { routerSiteGuard(go); } else { go(); }
-}
-
 function resumePaused() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
