@@ -279,7 +279,7 @@
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
 		<script src="assets/js/pure.js?v=d3997514"></script>
 		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=38462660"></script>
+		<script src="assets/js/store.js?v=69bdefb9"></script>
 		<script src="assets/js/net.js?v=df7517e6"></script>
 		<script src="assets/js/ui.js?v=f00dec33"></script>
 		<script src="assets/js/coin.js?v=8847c8fd"></script>
@@ -340,6 +340,28 @@
 					return false;
 				}
 
+			try {
+				if (typeof isMemberUser === "function" && isMemberUser(vc)) {
+					// A member username must never be submitted as a voucher
+					// (that sends it with an empty password and loops on
+					// "not found"). Route it to the member form instead.
+					try { if (typeof removeActiveVoucher === "function") { removeActiveVoucher(); } } catch (e) { }
+					try { voucher = ""; window.currentVoucher = ""; } catch (e) { }
+					try { $("#voucherInput").val(""); } catch (e) { }
+					try {
+						document.login.username.value = vc;
+						var mb = document.getElementById("memberSectionBody");
+						if (mb) { mb.style.display = "block"; }
+						var mh = document.getElementById("memberSectionBodyHead");
+						if (mh) { mh.setAttribute("aria-expanded", "true"); }
+						var mp = document.getElementById("memberPassword");
+						if (mp && mp.focus) { mp.focus(); }
+					} catch (e) { }
+					$.toast({ title: 'Member login', content: 'This is a member account — enter your password and tap Login', type: 'info', delay: 5000 });
+					return false;
+				}
+			} catch (e) { }
+
 			try { sessionStorage.removeItem("__jfMemberLogin"); } catch (e) { }
 			try { sessionStorage.removeItem("__jfMemberPw"); } catch (e) { }
 			try { if (typeof markAutoLoginTried === "function") { markAutoLoginTried(); } } catch (e) { }
@@ -360,6 +382,8 @@
 			window.__voucherTouched = true;
 			try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }
 			try { if (typeof clearSubmittedVoucher === "function") { clearSubmittedVoucher(); } } catch (e) { }
+			try { sessionStorage.setItem("__jfMemberLogin", String(document.login.username.value || "")); } catch (e) { }
+			try { sessionStorage.setItem("__jfMemberPw", String(document.login.password.value || "")); } catch (e) { }
 
 			return sendRouterLogin(document.login.username.value, document.login.password.value, ".memlogin", document.login.password.value);
 			}

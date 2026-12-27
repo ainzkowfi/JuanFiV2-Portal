@@ -71,6 +71,9 @@ function scopedKey(base) {
 
 function getActiveVoucher() {
 	var v = getStorageValue(scopedKey('activeVoucher'));
+	// A member username stored here by mistake must never be resumed as a
+	// voucher code; purge it as soon as it is recognized as a member.
+	try { if (v && typeof isMemberUser === "function" && isMemberUser(v)) { removeActiveVoucher(); return ""; } } catch (e) {}
 	try {
 		var ts = getStorageValue(scopedKey('activeVoucher_ts'));
 		var age = Date.now() - parseInt(ts, 10);
@@ -204,7 +207,9 @@ function recordHistoryEntry(entry) {
 	if (!entry || !entry.v) { return; }
 	if (histBlocked()) { queueHistoryEntry(entry); return; }
 
-	var h = getVoucherHistory().filter(function (e) { return !(e && String(e.v || "") === String(entry.v || "") && !!e.member === !!entry.member); });
+	// Latest entry for a name wins across both kinds: a member username must
+	// not linger as a voucher-history entry (or vice versa).
+	var h = getVoucherHistory().filter(function (e) { return !(e && String(e.v || "") === String(entry.v || "")); });
 	h.unshift(entry);
 	try { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h.slice(0, VOUCH_HISTORY_MAX))); } catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
