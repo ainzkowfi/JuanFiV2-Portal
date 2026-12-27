@@ -253,7 +253,7 @@
 			<button type="button" id="convertToggle" class="convertlink" aria-expanded="false" aria-controls="convertBody" onclick="toggleConvertBlock(); return false">Add time with another code</button>
 			<div id="convertBody" style="display: none;">
 				<div class="convertrow">
-					<input type="text" id="convertVoucherCode" class="convertinput" name="convertVoucherCode" aria-label="Voucher code" placeholder="Voucher code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="done" translate="no">
+					<input type="text" id="convertVoucherCode" class="convertinput" name="convertVoucherCode" aria-label="Voucher code" placeholder="Voucher code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="done" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ convertVoucherAction(); return false; }">
 					<button type="button" id="convertBtn" class="btn btn-success btn-convert" onclick="convertVoucherAction(); return false">ADD TIME</button>
 				</div>
 			</div>
