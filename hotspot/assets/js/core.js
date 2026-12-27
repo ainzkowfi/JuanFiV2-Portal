@@ -1090,9 +1090,10 @@ function pause() {
 }
 
 function pauseNow() {
-	var isMember = !!window.__memberName;
-
 	var vc = voucher || getActiveVoucher();
+	var isMember = !!window.__memberName;
+	try { if (!isMember && typeof memberLoginName === "function" && memberLoginName()) { isMember = true; } } catch (e) {}
+	try { if (!isMember && vc && typeof isMemberUser === "function" && isMemberUser(vc)) { isMember = true; } } catch (e) {}
 	try { window.__pauseActionBusy = true; } catch (e) {}
 
 	window.__coinInsertLive = false;
@@ -1135,6 +1136,19 @@ function pauseNow() {
 		pausedOut = true;
 		try { window.location.replace("login"); } catch (e) { location.reload(); }
 	};
+	if (isMember) {
+		// Accounts have no pause marker (OnLogout skips them: no session
+		// record), so probing for one can never confirm and always lands
+		// in failPause's misleading "session still active" toast. For a
+		// member the logout itself is the pause; just go to login.
+		setTimeout(function () { leaveForLogin(); }, 5000);
+		try {
+			fetch(document.logout.action, { method: "GET", cache: "no-store", credentials: "same-origin" })
+				.then(function () { leaveForLogin(); })
+				.catch(function () { leaveForLogin(); });
+		} catch (e) { leaveForLogin(); }
+		return;
+	}
 	var failPause = function () {
 		if (pausedOut) { return; }
 		pausedOut = true;
