@@ -1,22 +1,10 @@
-# JuanFi - hotspot USER PROFILE (default), On Logout.
-# Reusable-voucher safe: never removes the hotspot user/code.
 :if ($cause="session timeout") do={
   :local jfNow [/system clock get time];
-  # Only act if a validity scheduler exists (no-expiry codes have none).
   :if ([:len [/system scheduler find name="$user"]]>0) do={
     :do { /system scheduler set [find name="$user"] interval=5s start-date=[/system clock get date] start-time=($jfNow + 5s) } on-error={ :log warning ("On-Logout(" . $user . "): scheduler timeout set failed") };
   };
 }
 
-# PAUSE: the portal's logout link ends the session with cause "user request"
-# (older RouterOS builds say "user logout"). Idle and keepalive timeouts log
-# the phone out without a tap; they pause the code the same way, so the time
-# is kept until the phone comes back. Rewrite this phone's record as
-# "<code>#paused#<valid-until>" so the login page can show the paused screen.
-# The validity scheduler is not touched; its event deletes the whole record
-# when the code reaches its valid-until time. The record is found by its
-# content because $mac-address is not always set in on-logout. Member logins
-# have no record under the account name, so they are skipped.
 :if (($cause="user request") or ($cause="user logout") or \
   ($cause="idle timeout") or ($cause="keepalive timeout") or \
   ($cause="idle-timeout") or ($cause="keepalive-timeout")) do={
@@ -51,10 +39,6 @@
     };
   };
   :if (!$jfFound) do={ :log warning ("On-Logout(" . $user . "): no session file to mark paused") };
-  # Index file per code: the same phone gets a new MAC on another access
-  # point, so /data/<mac>.txt alone cannot show the paused screen there.
-  # Every browser on the router reads /data/paused-<code>.txt by its stored
-  # code. OnLogin.txt and the expiry scheduler remove this file again.
   :if ($jfFound) do={
     :local jfPF ($HSFilePath . "/data/paused-" . $user . ".txt");
     :if ([:len [/file find name=$jfPF]]=0) do={
