@@ -391,6 +391,34 @@ function prefillVoucherBox(v) {
 	} catch (e) { }
 }
 
+// Pre-fill the member login form from a remembered member username, using
+// the stored password (sessionStorage) or the history entry (if the user
+// opted to remember it).
+function prefillMemberFormFromName(name) {
+	try {
+		var n = String(name || "").trim();
+		if (!n) { return; }
+		var pw = "";
+		try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		if (!pw) {
+			try {
+				var h = getVoucherHistory();
+				for (var i = 0; i < h.length; i++) {
+					if (h[i] && h[i].member && String(h[i].v || "").trim().toLowerCase() === n.toLowerCase() && h[i].pw) { pw = String(h[i].pw); break; }
+				}
+			} catch (e) {}
+		}
+		var body = document.getElementById("memberSectionBody");
+		if (body) { body.style.display = "block"; }
+		var mh = document.getElementById("memberSectionBodyHead");
+		if (mh) { mh.setAttribute("aria-expanded", "true"); }
+		var mu = document.getElementById("memberUsername");
+		if (mu) { mu.value = n; }
+		var mp = document.getElementById("memberPassword");
+		if (mp) { mp.value = pw; }
+	} catch (e) { }
+}
+
 function getSubmittedVoucher() {
 	try { return String(sessionStorage.getItem("__jfSubmitted") || ""); } catch (e) { return ""; }
 }
@@ -890,7 +918,13 @@ function resumeSession() {
 			removePausedFlag();
 			try { removeActiveVoucher(); } catch (e) {}
 			voucher = "";
-			if (dead) { try { prefillVoucherBox(dead); } catch (e) {} }
+			if (dead) {
+				if (typeof isMemberUser === "function" && isMemberUser(dead)) {
+					try { prefillMemberFormFromName(dead); } catch (e) {}
+				} else {
+					try { prefillVoucherBox(dead); } catch (e) {}
+				}
+			}
 			try { $.toast({ title: 'Expired', content: (dead ? ("Your " + dead + " time has all been used") : "This code has used up all its time"), type: 'error', delay: 5000 }); } catch (e) {}
 			d.resolve();
 			return d.promise();
@@ -911,8 +945,20 @@ function resumeSession() {
 		try { pv = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
 		if (!pv) { try { pv = getActiveVoucher() || ""; } catch (e) {} }
 		if (pv) {
-			voucher = pv;
-			try { prefillVoucherBox(pv); } catch (e) {}
+			if (typeof isMemberUser === "function" && isMemberUser(pv)) {
+				// A paused member account: prefill the member form from the
+				// remembered credentials and log back in automatically.
+				try { voucher = ""; window.currentVoucher = ""; } catch (e) {}
+				try { removeActiveVoucher(); } catch (e) {}
+				try { prefillMemberFormFromName(pv); } catch (e) {}
+				try { doLoginMember(); } catch (e) {}
+				try { removePausedFlag(); } catch (e) {}
+				try { removeSessionValue("__jfPauseCode"); } catch (e) {}
+				try { removeSessionValue("__jfPauseHold"); } catch (e) {}
+			} else {
+				voucher = pv;
+				try { prefillVoucherBox(pv); } catch (e) {}
+			}
 		}
 		d.resolve();
 		return d.promise();
@@ -1141,6 +1187,18 @@ function pauseNow() {
 		// record), so probing for one can never confirm and always lands
 		// in failPause's misleading "session still active" toast. For a
 		// member the logout itself is the pause; just go to login.
+		// Record the member username as the pause code so the login view
+		// still resumes the account (prefill the member form + re-login)
+		// instead of leaving the login screen empty.
+		var mname = "";
+		try { mname = window.__memberName || memberLoginName() || ""; } catch (e) {}
+		if (!mname && vc && typeof isMemberUser === "function" && isMemberUser(vc)) { mname = vc; }
+		if (mname) {
+			try { setPausedFlag(); } catch (e) {}
+			try { setPausedCode(mname); } catch (e) {}
+			try { setSessionValue("__jfPauseCode", mname); } catch (e) {}
+			try { setSessionValue("__jfPauseHold", "1"); } catch (e) {}
+		}
 		setTimeout(function () { leaveForLogin(); }, 5000);
 		try {
 			fetch(document.logout.action, { method: "GET", cache: "no-store", credentials: "same-origin" })
