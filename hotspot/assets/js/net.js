@@ -68,12 +68,10 @@ function loadSettings() {
 			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
 		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
 	}
-
-	tryOne("/settings.local.json", function () {
-		tryOne("/settings.json", function () {
-			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
-		});
-	});
+	// settings.json only: settings.local.json does not exist in real
+	// deployments, so asking for it just bought a 404 on every boot.
+	// The relative retry covers pages served from a non-root path.
+	tryOne("/settings.json", function () { tryOne("settings.json", null); });
 	return d.promise();
 }
 
@@ -538,15 +536,31 @@ function routerProbeNow() {
 	}
 
 	try {
+		// Reachability probe: ping.txt is just the portal marker, so this
+		// costs a few bytes instead of the whole portal page every 5s. On
+		// request failure (e.g. an upload that predates ping.txt) fall back
+		// to the full portal page check so it can never lock users offline.
 		$.ajax({
 			type: "GET",
-			url: "/portal.html?jf_conn=" + (new Date()).getTime(),
+			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
 			timeout: ROUTER_TIMEOUT,
 			cache: false,
 			dataType: "text"
 		}).done(function (data) {
 			finish(routerResponseIsPortal(data));
-		}).fail(function () { finish(false); });
+		}).fail(function () {
+			try {
+				$.ajax({
+					type: "GET",
+					url: "/portal.html?jf_conn=" + (new Date()).getTime(),
+					timeout: ROUTER_TIMEOUT,
+					cache: false,
+					dataType: "text"
+				}).done(function (data) {
+					finish(routerResponseIsPortal(data));
+				}).fail(function () { finish(false); });
+			} catch (e3) { finish(false); }
+		});
 	} catch (e2) { finish(false); }
 }
 
