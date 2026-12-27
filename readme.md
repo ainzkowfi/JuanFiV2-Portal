@@ -19,7 +19,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/` | Everything that goes into the MikroTik hotspot HTML folder |
 | `hotspot/*.html` | Hotspot portal pages served by MikroTik |
 | `hotspot/api.json` / `hotspot/settings.json` | Portal configuration |
-| `hotspot/settings.example.json` | Template to copy to a gitignored `settings.local.json` for per-installation overrides |
+| `hotspot/settings.example.json` | Template showing every `settings.json` key |
 | `hotspot/settings.schema.json` | Shape of `settings.json`, for editors and review |
 | `hotspot/assets/js/pure.js` | Parsing/validation helpers with no browser dependencies (unit tested) |
 | `hotspot/assets/js/rates.js` | Rates table, cache and loader |
@@ -67,14 +67,14 @@ Before stamping, the script gates the file set: every portal script must pass
 also never uploads `data/`, `settings.local.json`, `settings.example.json` or
 `settings.schema.json`.
 
-### Local settings overrides
+### Settings
 
-`settings.json` is the deployed config, shared by every installation. For
-per-installation values (vendo IPs, social links), copy
-`settings.example.json` to `settings.local.json` in `hotspot/`, edit it, and
-deploy: the portal reads `settings.local.json` first and falls back to
-`settings.json`. The local file is gitignored, so two operators' values never
-collide in the repo.
+`settings.json` is the config the portal reads at boot (see `settings.example.json`
+for every key). There is no per-installation override file: an earlier
+`settings.local.json` lookup was dropped because that file does not exist in
+real deployments, so every boot paid a 404 round trip for it. To change
+per-installation values (vendo IPs, social links), edit `settings.json` on
+that router directly.
 
 > ⚠️ Make sure your MikroTik user has full admin access for JuanFi e-loading to work properly.
 

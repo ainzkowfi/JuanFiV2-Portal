@@ -68,30 +68,10 @@ function loadSettings() {
 			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
 		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
 	}
-	function fetchText(url) {
-		var p = $.Deferred();
-		try {
-			$.ajax({
-				type: "GET",
-				url: url + "?t=" + new Date().getTime(),
-				dataType: "text",
-				timeout: ROUTER_TIMEOUT,
-				cache: false
-			})
-			.done(function (text) { p.resolve(text); })
-			.fail(function () { p.resolve(null); });
-		} catch (e) { p.resolve(null); }
-		return p.promise();
-	}
-
-	// Fetch local and default together instead of waiting for local's 404
-	// first; local still wins when it exists. Only if both absolute URLs
-	// fail do we fall back to the relative chain.
-	$.when(fetchText("/settings.local.json"), fetchText("/settings.json")).done(function (localText, defText) {
-		var pick = (localText != null) ? localText : defText;
-		if (pick != null) { __settingsText = pick; d.resolve(pick); return; }
-		tryOne("settings.local.json", function () { tryOne("settings.json", null); });
-	});
+	// settings.json only: settings.local.json does not exist in real
+	// deployments, so asking for it just bought a 404 on every boot.
+	// The relative retry covers pages served from a non-root path.
+	tryOne("/settings.json", function () { tryOne("settings.json", null); });
 	return d.promise();
 }
 
