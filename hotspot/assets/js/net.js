@@ -6,25 +6,35 @@ function vendoUrl(path) {
 
 function loadSettings() {
 	var d = $.Deferred();
-	function tryOne(url, next) {
+	var settled = false, localFail = false, sharedFail = false;
+	function finish(text) {
+		if (settled) { return; }
+		settled = true;
+		__settingsText = text || "";
+		d.resolve(__settingsText);
+	}
+	function get(url) {
 		try {
-			$.ajax({
+			return $.ajax({
 				type: "GET",
 				url: url + "?t=" + new Date().getTime(),
 				dataType: "text",
 				timeout: ROUTER_TIMEOUT,
 				cache: false
-			})
-			.done(function (text) { __settingsText = text; d.resolve(text); })
-			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
-		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
+			});
+		} catch (e) { return null; }
 	}
 
-	tryOne("/settings.local.json", function () {
-		tryOne("/settings.json", function () {
-			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
-		});
-	});
+	// Ask for both files at the same time. The local override wins if it exists.
+	var local = get("/settings.local.json");
+	var shared = get("/settings.json");
+	if (local) {
+		local.done(function (text) { finish(text); }).fail(function () { localFail = true; if (sharedFail) { finish(""); } });
+	} else { localFail = true; }
+	if (shared) {
+		shared.done(function (text) { if (localFail) { finish(text); } }).fail(function () { sharedFail = true; if (localFail) { finish(""); } });
+	} else { sharedFail = true; }
+	if (localFail && sharedFail) { finish(""); }
 	return d.promise();
 }
 
@@ -219,7 +229,7 @@ function scheduleLiveSync(delay) {
 	window.__liveSyncTimer = setTimeout(function () {
 		window.__liveSyncTimer = null;
 		liveSyncCheck(false).always(function () {
-			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
+			if (!window.__liveSyncReloading) { scheduleLiveSync(10000); }
 		});
 	}, delay);
 }
@@ -234,7 +244,7 @@ function startLiveSync() {
 		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
 		window.addEventListener("online", wake);
 	} catch (e) {}
-	scheduleLiveSync(4000);
+	scheduleLiveSync(10000);
 }
 
 function routerIsBlocked() {

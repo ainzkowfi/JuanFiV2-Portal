@@ -24,6 +24,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const os = require("os");
 const { spawnSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -136,33 +137,131 @@ function gates() {
   }
 }
 
+// Minify the files that go to the router. RouterOS does not compress files,
+// so smaller JS and CSS mean shorter downloads. The repo keeps the readable
+// source; only the copy in the temp upload folder is minified.
+function minifyJs(src) {
+  const lines = src.split(/\r?\n/);
+  const kept = [];
+  let inBlock = false;
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!inBlock) {
+      if (t === "" || t.indexOf("//") === 0) { continue; }
+    }
+    kept.push(t);
+    const open = t.indexOf("/*");
+    if (!inBlock && open >= 0 && t.indexOf("*/", open + 2) < 0) { inBlock = true; }
+    else if (inBlock && t.indexOf("*/") >= 0) { inBlock = false; }
+  }
+  // Remove a line break only when the line before ends in ; { ( [ or ,.
+  // No automatic semicolon insertion happens after these characters, so the
+  // meaning stays the same. Every other line break is kept.
+  let out = "";
+  for (let j = 0; j < kept.length; j++) {
+    if (j === 0) { out = kept[j]; continue; }
+    const last = out[out.length - 1];
+    if (last === ";" || last === "{" || last === "(" || last === "[" || last === ",") { out += kept[j]; }
+    else { out += "\n" + kept[j]; }
+  }
+  return out + "\n";
+}
+
+function minifyCss(src) {
+  let out = "";
+  let i = 0;
+  const n = src.length;
+  let quote = null;
+  while (i < n) {
+    const c = src[i];
+    if (quote) {
+      out += c;
+      if (c === "\\") { out += (src[i + 1] || ""); i += 2; continue; }
+      if (c === quote) { quote = null; }
+      i++; continue;
+    }
+    if (c === "\"" || c === "'") { quote = c; out += c; i++; continue; }
+    if (c === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      i = end < 0 ? n : end + 2;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      while (i < n && /\s/.test(src[i])) { i++; }
+      const prev = out[out.length - 1] || "";
+      const next = src[i] || "";
+      // Drop whitespace next to { } ; , only. Spaces around + - and after :
+      // stay, because calc() and selectors need them.
+      if (prev === "" || /[{};,]/.test(prev) || /[{};,]/.test(next)) { continue; }
+      out += " ";
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out.trim() + "\n";
+}
+
+function copyTree(src, dst) {
+  if (fs.statSync(src).isDirectory()) {
+    fs.mkdirSync(dst, { recursive: true });
+    fs.readdirSync(src).forEach(function (n) { copyTree(path.join(src, n), path.join(dst, n)); });
+  } else {
+    fs.copyFileSync(src, dst);
+  }
+}
+
+// Local-only files never go to the router: session data, the gitignored
+// override, and the documentation copies of the settings shape.
+const SKIP_UPLOAD = ["data", "settings.local.json", "settings.example.json", "settings.schema.json"];
+
+function buildUploadDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jf-portal-"));
+  fs.readdirSync(PORTAL).forEach(function (n) {
+    if (SKIP_UPLOAD.indexOf(n) >= 0) { return; }
+    copyTree(path.join(PORTAL, n), path.join(dir, n));
+  });
+  let jsBefore = 0, jsAfter = 0, cssBefore = 0, cssAfter = 0;
+  walk(dir, ".js").forEach(function (f) {
+    if (path.basename(f) === "jquery.min.js") { return; }
+    const src = fs.readFileSync(f, "utf8");
+    const min = minifyJs(src);
+    jsBefore += src.length;
+    fs.writeFileSync(f, min);
+    // A syntax check guards the simple minifier. Keep the source if it fails.
+    const chk = spawnSync(process.execPath, ["--check", f], { encoding: "utf8" });
+    if (chk.status === 0) { jsAfter += min.length; }
+    else {
+      fs.writeFileSync(f, src);
+      jsAfter += src.length;
+      console.warn("minify skipped (syntax check failed): " + path.basename(f));
+    }
+  });
+  walk(dir, ".css").forEach(function (f) {
+    const src = fs.readFileSync(f, "utf8");
+    const min = minifyCss(src);
+    cssBefore += src.length;
+    cssAfter += min.length;
+    fs.writeFileSync(f, min);
+  });
+  console.log("minified for upload: js " + jsBefore + " -> " + jsAfter + " bytes, css " + cssBefore + " -> " + cssAfter + " bytes");
+  return dir;
+}
+
+// RouterOS' SSH server has no SFTP subsystem, so modern OpenSSH needs -O to
+// use the legacy scp protocol. Older clients reject the flag; retry without it.
+function upload(legacy, dir) {
+  const files = fs.readdirSync(dir);
+  const argv = (legacy ? ["-O"] : []).concat(["-r"], files, [target + ":" + remoteDir + "/"]);
+  console.log("scp " + argv.join(" "));
+  return spawnSync("scp", argv, { cwd: dir, stdio: "inherit" });
+}
+
 gates();
 stamp();
 
 if (stampOnly) {
   process.exit(0);
-}
-if (dryRun) {
-  console.log("would run: scp -O -r " +
-    fs.readdirSync(PORTAL).join(" ") + " " + target + ":" + remoteDir + "/");
-  process.exit(0);
-}
-
-// RouterOS' SSH server has no SFTP subsystem, so modern OpenSSH needs -O to
-// use the legacy scp protocol. Older clients reject the flag; retry without it.
-function upload(legacy) {
-  // Local-only files never go to the router: session data, the gitignored
-  // override, and the documentation copies of the settings shape.
-  const skip = ["data", "settings.local.json", "settings.example.json", "settings.schema.json"];
-  const files = fs.readdirSync(PORTAL).filter(function (n) {
-    return skip.indexOf(n) < 0;
-  });
-  const argv = (legacy ? ["-O"] : []).concat(["-r"], files, [target + ":" + remoteDir + "/"]);
-  console.log("scp " + argv.join(" "));
-  const r = spawnSync("scp", argv, {
-    cwd: PORTAL, stdio: "inherit"
-  });
-  return r;
 }
 
 if (!fs.existsSync(path.join(ROOT, "hotspot", "portal.html"))) {
@@ -170,18 +269,30 @@ if (!fs.existsSync(path.join(ROOT, "hotspot", "portal.html"))) {
   process.exit(1);
 }
 
-let r = upload(true);
-if (r.error && r.error.code === "ENOENT") {
-  console.error("scp was not found. Install an OpenSSH client and retry.");
-  process.exit(1);
+const buildDir = buildUploadDir();
+let exitCode = 0;
+try {
+  if (dryRun) {
+    console.log("would run: scp -O -r " + fs.readdirSync(buildDir).join(" ") + " " + target + ":" + remoteDir + "/");
+  } else {
+    let r = upload(true, buildDir);
+    if (r.error && r.error.code === "ENOENT") {
+      console.error("scp was not found. Install an OpenSSH client and retry.");
+      exitCode = 1;
+    } else {
+      if (r.status !== 0 && /unknown option|invalid option/i.test(String(r.stderr || ""))) {
+        r = upload(false, buildDir);
+      }
+      if (r.status !== 0) {
+        console.error("upload failed (exit " + r.status + ")");
+        exitCode = r.status || 1;
+      } else {
+        console.log("\nuploaded hotspot/ to " + target + ":" + remoteDir + "/");
+        console.log("commit the new ?v= tokens so the repo matches the router.");
+      }
+    }
+  }
+} finally {
+  try { fs.rmSync(buildDir, { recursive: true, force: true }); } catch (e) {}
 }
-if (r.status !== 0 && /unknown option|invalid option/i.test(String(r.stderr || ""))) {
-  r = upload(false);
-}
-if (r.status !== 0) {
-  console.error("upload failed (exit " + r.status + ")");
-  process.exit(r.status || 1);
-}
-
-console.log("\nuploaded hotspot/ to " + target + ":" + remoteDir + "/");
-console.log("commit the new ?v= tokens so the repo matches the router.");
+process.exit(exitCode);

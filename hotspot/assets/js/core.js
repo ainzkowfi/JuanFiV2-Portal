@@ -260,7 +260,7 @@ window.addEventListener("pagehide", releaseCoinSlotOnExit);
 
 var __memSession = {};
 
-var ROUTER_PROBE_MS = 5000;
+var ROUTER_PROBE_MS = 15000;
 var ROUTER_PROBE_RETRY_MS = 1200;
 var ROUTER_CONTROL_SEL = "button, input, select, textarea";
 var ROUTER_CLICKABLE_SEL = "a, [role=\"button\"]";
@@ -612,7 +612,10 @@ function bootRest(earlyDetectP) {
 		try { hideBoot(); } catch (eHB) {}
 		try { timedStep("Loading Wi-Fi rates", loadRates(), true); } catch (e) {}
 		if (state == "login") {
-			try { timedStep("Checking session", resumeSession(), true); } catch (e) {}
+			// Wait for the background pause probe before any auto-login.
+			var startResume = function () { try { timedStep("Checking session", resumeSession(), true); } catch (e) {} };
+			if (window.__earlyPauseProbe && window.__earlyPauseProbe.always) { window.__earlyPauseProbe.always(startResume); }
+			else { startResume(); }
 		} else if (state != "paused") {
 			try { timedStep("Loading session", showValidity(), true); } catch (e) {}
 			try { timedStep("Checking voucher", validateStatusVoucher(), true); } catch (e) {}
@@ -668,6 +671,11 @@ function detectState() {
 		var html = String(data);
 		if (html.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) {
 
+			// Draw the login view now. The pause probe runs in the background
+			// and switches to the paused view if it finds a valid marker.
+			var earlyPause = $.Deferred();
+			try { window.__earlyPauseProbe = earlyPause; } catch (eEP) {}
+			d.resolve("login");
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
 				var nowMs = (new Date()).getTime();
@@ -681,14 +689,15 @@ function detectState() {
 				} catch (eLE) {}
 				if (m && !mExpired && !hasLoginErr) {
 					try { window.__pauseMarker = m; } catch (e) {}
-					d.resolve("paused");
+					try { if (STATE === "login") { render("paused"); } } catch (ePV) {}
+					try { earlyPause.resolve("paused"); } catch (ePR) {}
 					return;
 				}
 				try { window.__pauseMarker = null; } catch (e) {}
 				if (pending && (mExpired || (res && !res.record))) {
 					try { window.__pauseExpired = true; } catch (e) {}
 				}
-				d.resolve("login");
+				try { earlyPause.resolve("login"); } catch (ePR2) {}
 			});
 			return;
 		} else {
