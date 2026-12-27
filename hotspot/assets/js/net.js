@@ -538,15 +538,31 @@ function routerProbeNow() {
 	}
 
 	try {
+		// Reachability probe: ping.txt is just the portal marker, so this
+		// costs a few bytes instead of the whole portal page every 5s. On
+		// request failure (e.g. an upload that predates ping.txt) fall back
+		// to the full portal page check so it can never lock users offline.
 		$.ajax({
 			type: "GET",
-			url: "/portal.html?jf_conn=" + (new Date()).getTime(),
+			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
 			timeout: ROUTER_TIMEOUT,
 			cache: false,
 			dataType: "text"
 		}).done(function (data) {
 			finish(routerResponseIsPortal(data));
-		}).fail(function () { finish(false); });
+		}).fail(function () {
+			try {
+				$.ajax({
+					type: "GET",
+					url: "/portal.html?jf_conn=" + (new Date()).getTime(),
+					timeout: ROUTER_TIMEOUT,
+					cache: false,
+					dataType: "text"
+				}).done(function (data) {
+					finish(routerResponseIsPortal(data));
+				}).fail(function () { finish(false); });
+			} catch (e3) { finish(false); }
+		});
 	} catch (e2) { finish(false); }
 }
 
