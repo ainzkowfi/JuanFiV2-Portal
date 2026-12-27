@@ -260,7 +260,7 @@ window.addEventListener("pagehide", releaseCoinSlotOnExit);
 
 var __memSession = {};
 
-var ROUTER_PROBE_MS = 15000;
+var ROUTER_PROBE_MS = 5000;
 var ROUTER_PROBE_RETRY_MS = 1200;
 var ROUTER_CONTROL_SEL = "button, input, select, textarea";
 var ROUTER_CLICKABLE_SEL = "a, [role=\"button\"]";
@@ -564,6 +564,13 @@ function bootRest(earlyDetectP) {
 				var code = $("#voucherInput").val() || voucher || getActiveVoucher();
 				if (!code) { hideBoot(); return; }
 				try { doLogin(); } catch (e) { newLogin(); }
+				// If the auto login cannot start (for example the router is still
+				// busy after boot), leave the loading screen instead of waiting forever.
+				setTimeout(function () {
+					if (bootDone) { return; }
+					try { render("login"); } catch (eRL) {}
+					try { hideBoot(); } catch (eRL2) {}
+				}, 6000);
 			}, 500);
 		};
 

@@ -312,12 +312,9 @@ function paintPausedTimeLeft() {
 				txt = "expired";
 				try { $("#pausedExpiry").text(txt); } catch (e0) {}
 				try { $("#pausedTime").html(boxesDhms(0)); } catch (e1) {}
-				var lastZero = 0;
-				try { lastZero = parseInt(getSessionValue("__jfPauseZeroReload") || "0", 10) || 0; } catch (e2) {}
-				if (Date.now() - lastZero > 10000) {
-					try { setSessionValue("__jfPauseZeroReload", String(Date.now())); } catch (e3) {}
-					setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
-				}
+				// Do not reload here. Live sync moves the page on when the router
+				// clears the paused file. Reloading on the phone clock causes a
+				// loop when the two clocks do not match.
 				return;
 			} else {
 				txt = formatExpiryLeft(m.validUntil);

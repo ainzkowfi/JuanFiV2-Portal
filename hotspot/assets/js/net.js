@@ -6,6 +6,7 @@ function vendoUrl(path) {
 
 function routerSiteGuard(cb, quiet) {
 	var done = false;
+	var expected = "";
 	function finish(ok) {
 		if (done) { return; }
 		done = true;
@@ -16,60 +17,63 @@ function routerSiteGuard(cb, quiet) {
 			} catch (e) {}
 		}
 	}
-	var expected = "";
 	try {
 		if (typeof siteIdSuffix !== "undefined" && siteIdSuffix && !__siteIdFallback) { expected = String(siteIdSuffix).toUpperCase(); }
 	} catch (e) {}
 	if (!expected) { finish(false); return; }
 	try {
-		if (window.__siteGuardOkVal === expected && window.__siteGuardOkAt && (Date.now() - window.__siteGuardOkAt) < 1500) { finish(true); return; }
+		if (window.__siteGuardOkVal === expected && window.__siteGuardOkAt && (Date.now() - window.__siteGuardOkAt) < 2000) { finish(true); return; }
 	} catch (eReuse) {}
-	try {
-		$.ajax({
-			type: "GET",
-			url: "/data/site-id.txt?date=" + (new Date().getTime()),
-			timeout: ROUTER_TIMEOUT,
-			cache: false,
-			dataType: "text"
-		}).done(function (data) {
-			var m = String(data == null ? "" : data).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-			if (!/^[A-Z0-9]{4,32}$/.test(m)) { finish(false); return; }
-			finish(m === expected);
-		}).fail(function () { finish(false); });
-	} catch (e) { finish(false); }
+	function check(attempt) {
+		try {
+			$.ajax({
+				type: "GET",
+				url: "/data/site-id.txt?date=" + (new Date().getTime()),
+				timeout: ROUTER_TIMEOUT,
+				cache: false,
+				dataType: "text"
+			}).done(function (data) {
+				var m = String(data == null ? "" : data).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+				if (!/^[A-Z0-9]{4,32}$/.test(m) || m !== expected) {
+					// One more try covers a router that is busy with another request.
+					if (attempt < 1) { setTimeout(function () { check(attempt + 1); }, 300); return; }
+					finish(false);
+					return;
+				}
+				finish(m === expected);
+			}).fail(function () {
+				if (attempt < 1) { setTimeout(function () { check(attempt + 1); }, 300); return; }
+				finish(false);
+			});
+		} catch (e) {
+			if (attempt < 1) { setTimeout(function () { check(attempt + 1); }, 300); return; }
+			finish(false);
+		}
+	}
+	check(0);
 }
 
 function loadSettings() {
 	var d = $.Deferred();
-	var settled = false, localFail = false, sharedFail = false;
-	function finish(text) {
-		if (settled) { return; }
-		settled = true;
-		__settingsText = text || "";
-		d.resolve(__settingsText);
-	}
-	function get(url) {
+	function tryOne(url, next) {
 		try {
-			return $.ajax({
+			$.ajax({
 				type: "GET",
 				url: url + "?t=" + new Date().getTime(),
 				dataType: "text",
 				timeout: ROUTER_TIMEOUT,
 				cache: false
-			});
-		} catch (e) { return null; }
+			})
+			.done(function (text) { __settingsText = text; d.resolve(text); })
+			.fail(function () { if (next) { next(); } else { d.resolve(""); } });
+		} catch (e) { if (next) { next(); } else { d.resolve(""); } }
 	}
 
-	// Ask for both files at the same time. The local override wins if it exists.
-	var local = get("/settings.local.json");
-	var shared = get("/settings.json");
-	if (local) {
-		local.done(function (text) { finish(text); }).fail(function () { localFail = true; if (sharedFail) { finish(""); } });
-	} else { localFail = true; }
-	if (shared) {
-		shared.done(function (text) { if (localFail) { finish(text); } }).fail(function () { sharedFail = true; if (localFail) { finish(""); } });
-	} else { sharedFail = true; }
-	if (localFail && sharedFail) { finish(""); }
+	tryOne("/settings.local.json", function () {
+		tryOne("/settings.json", function () {
+			tryOne("settings.local.json", function () { tryOne("settings.json", null); });
+		});
+	});
 	return d.promise();
 }
 
@@ -160,29 +164,36 @@ function pauseProbeRetryWanted() {
 
 function probePauseState() {
 	var d = $.Deferred();
-	var left = pauseProbeRetryWanted() ? 4 : 0;
-	function once(rem) {
-		function codeCheck(record, unknown) {
-			probeCodePauseMarker().done(function (cm) {
-				if (cm) { try { cm.fromIndex = true; } catch (eFI) {} d.resolve({ marker: cm, record: true }); return; }
-
-				if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
-				if (unknown) { d.resolve({ marker: null, record: true, unknown: true }); return; }
-				d.resolve({ marker: null, record: !!record });
-			});
-		}
+	// Retry the MAC file a few times right after a pause or logout, then
+	// check the shared code index once. Retrying both on every round made
+	// the small router serve too many requests and slowed the portal.
+	var left = pauseProbeRetryWanted() ? 2 : 0;
+	function checkMac() {
+		var p = $.Deferred();
 		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
 			.done(function (data) {
 				var raw = String(data == null ? "" : data).trim();
 				var marker = parsePauseMarker(raw);
-				if (marker) { d.resolve({ marker: marker, record: true }); return; }
+				if (marker) { p.resolve({ marker: marker, record: true }); return; }
 				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
-				codeCheck(looksRecord, false);
+				p.resolve({ marker: null, record: looksRecord, unknown: false });
 			})
 			.fail(function (xhr) {
 				var gone = !!(xhr && xhr.status === 404);
-				codeCheck(!gone, !gone);
+				p.resolve({ marker: null, record: !gone, unknown: !gone });
 			});
+		return p.promise();
+	}
+	function once(rem) {
+		checkMac().done(function (r) {
+			if (r.marker) { d.resolve({ marker: r.marker, record: true }); return; }
+			if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
+			probeCodePauseMarker().done(function (cm) {
+				if (cm) { try { cm.fromIndex = true; } catch (eFI) {} d.resolve({ marker: cm, record: true }); return; }
+				if (r.unknown) { d.resolve({ marker: null, record: true, unknown: true }); return; }
+				d.resolve({ marker: null, record: !!r.record });
+			});
+		});
 	}
 	once(left);
 	return d.promise();
@@ -280,7 +291,7 @@ function scheduleLiveSync(delay) {
 	window.__liveSyncTimer = setTimeout(function () {
 		window.__liveSyncTimer = null;
 		liveSyncCheck(false).always(function () {
-			if (!window.__liveSyncReloading) { scheduleLiveSync(10000); }
+			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
 		});
 	}, delay);
 }
@@ -308,7 +319,7 @@ function startLiveSync() {
 			} catch (e) {}
 		}, 30000);
 	} catch (e) {}
-	scheduleLiveSync(10000);
+	scheduleLiveSync(4000);
 }
 
 function routerIsBlocked() {
