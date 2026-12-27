@@ -537,18 +537,12 @@ function routerProbeNow() {
 
 	try {
 		// Reachability probe: ping.txt is just the portal marker, so this
-		// costs a few bytes instead of the whole portal page every 5s. On
-		// request failure (e.g. an upload that predates ping.txt) fall back
-		// to the full portal page check so it can never lock users offline.
-		$.ajax({
-			type: "GET",
-			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
-			timeout: ROUTER_TIMEOUT,
-			cache: false,
-			dataType: "text"
-		}).done(function (data) {
-			finish(routerResponseIsPortal(data));
-		}).fail(function () {
+		// costs a few bytes instead of the whole portal page every 5s. The
+		// ping is only a fast-path success: any other outcome (request
+		// failure, or a 200 without the marker — e.g. a missing/empty
+		// ping.txt in the html folder) falls back to the full portal page
+		// check, so bad ping content alone can never lock users offline.
+		var portalFallback = function () {
 			try {
 				$.ajax({
 					type: "GET",
@@ -560,7 +554,16 @@ function routerProbeNow() {
 					finish(routerResponseIsPortal(data));
 				}).fail(function () { finish(false); });
 			} catch (e3) { finish(false); }
-		});
+		};
+		$.ajax({
+			type: "GET",
+			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
+			timeout: ROUTER_TIMEOUT,
+			cache: false,
+			dataType: "text"
+		}).done(function (data) {
+			if (routerResponseIsPortal(data)) { finish(true); } else { portalFallback(); }
+		}).fail(function () { portalFallback(); });
 	} catch (e2) { finish(false); }
 }
 
@@ -578,9 +581,9 @@ function startRouterWatch() {
 		window.addEventListener("focus", function () { routerProbeNow(); });
 		window.addEventListener("pageshow", function (ev) {
 			if (ev && ev.persisted) {
-
-				window.__routerProbeFails = 2;
-				setRouterReachable(false);
+				// Just re-probe: forcing the offline UI here flashed "Not
+				// connected" on every bfcache restore until the probe
+				// answered, even on a healthy connection.
 				routerProbeNow();
 			}
 		});
@@ -589,7 +592,6 @@ function startRouterWatch() {
 		window.addEventListener("offline", function () { routerProbeNow(); });
 	} catch (e) {}
 
-	setRouterReachable(false);
 	window.__routerProbeFails = 0;
 	routerProbeNow();
 }
