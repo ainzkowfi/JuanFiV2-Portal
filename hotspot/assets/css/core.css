@@ -199,6 +199,7 @@ body {
 .portal { flex: 1 0 auto; }
 
 html { background-color: #3d4044; }
+html, body { touch-action: manipulation; }
 button, a, input, select { touch-action: manipulation; }
 body { -webkit-tap-highlight-color: transparent; }
 

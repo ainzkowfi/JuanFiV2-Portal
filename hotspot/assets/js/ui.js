@@ -976,3 +976,49 @@ function fallbackValidity() {
 	renderExpiration("-");
 	return false;
 }
+
+(function () {
+	if (window.__kbVisibleBound) { return; }
+	window.__kbVisibleBound = true;
+
+	function isTextField(el) {
+		if (!el || !el.tagName) { return false; }
+		var tag = el.tagName;
+		if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") { return false; }
+		if (tag === "INPUT") {
+			var type = String(el.type || "").toLowerCase();
+			if (type === "hidden" || type === "checkbox" || type === "radio" || type === "button" || type === "submit") { return false; }
+		}
+		return true;
+	}
+
+	function keepAboveKeyboard(el, smooth) {
+		if (!isTextField(el) || !el.getBoundingClientRect) { return; }
+		var r = el.getBoundingClientRect();
+		var vv = window.visualViewport;
+		var viewTop = vv ? vv.offsetTop : 0;
+		var viewHeight = vv ? vv.height : (window.innerHeight || document.documentElement.clientHeight || 0);
+		if (!viewHeight) { return; }
+		var margin = 16;
+		var delta = 0;
+		if (r.bottom > viewTop + viewHeight - margin) { delta = r.bottom - (viewTop + viewHeight - margin); }
+		else if (r.top < viewTop + margin) { delta = r.top - (viewTop + margin); }
+		if (!delta) { return; }
+		try { window.scrollBy({ top: delta, left: 0, behavior: smooth ? "smooth" : "auto" }); }
+		catch (e) { window.scrollBy(0, delta); }
+	}
+
+	document.addEventListener("focusin", function (ev) {
+		var el = ev && ev.target;
+		if (!isTextField(el)) { return; }
+		setTimeout(function () { keepAboveKeyboard(el, false); }, 350);
+		setTimeout(function () { keepAboveKeyboard(el, false); }, 700);
+	});
+
+	if (window.visualViewport && window.visualViewport.addEventListener) {
+		window.visualViewport.addEventListener("resize", function () {
+			var el = document.activeElement;
+			if (isTextField(el)) { keepAboveKeyboard(el, false); }
+		});
+	}
+})();
