@@ -9,13 +9,17 @@
 }
 
 # PAUSE: the portal's logout link ends the session with cause "user request"
-# (older RouterOS builds say "user logout"). Rewrite this phone's record as
+# (older RouterOS builds say "user logout"). Idle and keepalive timeouts log
+# the phone out without a tap; they pause the code the same way, so the time
+# is kept until the phone comes back. Rewrite this phone's record as
 # "<code>#paused#<valid-until>" so the login page can show the paused screen.
 # The validity scheduler is not touched; its event deletes the whole record
 # when the code reaches its valid-until time. The record is found by its
 # content because $mac-address is not always set in on-logout. Member logins
 # have no record under the account name, so they are skipped.
-:if (($cause="user request") or ($cause="user logout")) do={
+:if (($cause="user request") or ($cause="user logout") or \
+  ($cause="idle timeout") or ($cause="keepalive timeout") or \
+  ($cause="idle-timeout") or ($cause="keepalive-timeout")) do={
   :local HSFilePath "";
   :foreach jfCand in={"flash/hotspot"; "hotspot"} do={
     :if ($HSFilePath = "") do={

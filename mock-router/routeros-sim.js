@@ -291,12 +291,19 @@ function onLogin(input) {
 //
 // "session timeout" nudges the scheduler 5s out. "user request" (RouterOS's
 // real cause when the customer clicks logout; older builds say "user logout")
-// writes the pause marker into this phone's existing record; the scheduler is
-// never rescheduled by PAUSE, so the original valid-until still ends the code.
+// and the idle / keepalive timeouts write the pause marker into this phone's
+// existing record; the scheduler is never rescheduled by PAUSE, so the original
+// valid-until still ends the code.
+const PAUSE_CAUSES = [
+  "user request", "user logout",
+  "idle timeout", "keepalive timeout",
+  "idle-timeout", "keepalive-timeout"
+];
+
 function onLogout(input) {
   input = input || {};
   const cause = String(input.cause == null ? "" : input.cause);
-  if (cause === "user request" || cause === "user logout") {
+  if (PAUSE_CAUSES.indexOf(cause) !== -1) {
     const user = String(input.user == null ? "" : input.user);
     const record = parseRecord(input.fileContents);
     if (!user || !record || record.user !== user) {

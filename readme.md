@@ -171,7 +171,11 @@ the session, so the code is free for the next device.
 
 PAUSE ends the router session. RouterOS reports a customer logout with
 `$cause = "user request"` (`OnLogout.txt` also accepts the older
-`"user logout"` spelling). `OnLogout.txt` finds the record whose content starts
+`"user logout"` spelling). `OnLogout.txt` writes the same pause marker when
+RouterOS logs the phone out with cause `"idle timeout"` or `"keepalive timeout"`,
+so a hotspot profile that uses those timeouts pauses the code automatically
+instead of losing time. Other causes (such as `"session timeout"` or
+`"admin reset"`) do not pause. `OnLogout.txt` finds the record whose content starts
 with `<code>#` and rewrites it to `<code>#paused#<valid-until>` (or
 `<code>#paused#none` for an unlimited account); the validity scheduler is not
 moved. `OnLogout.txt` also writes `data/paused-<code>.txt` (index file). The browser
