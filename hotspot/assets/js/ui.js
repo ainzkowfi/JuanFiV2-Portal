@@ -256,6 +256,7 @@ function copyTextFallback(text) {
 
 function paintPausedView() {
 	var m = window.__pauseMarker || null;
+	if (!m) { try { m = getPauseCache(); } catch (eC) {} }
 	var vc = (m && m.code) || "";
 	if (!vc) { try { vc = getActiveVoucher() || voucher || ""; } catch (e) {} }
 	if (vc) {
@@ -311,7 +312,12 @@ function paintPausedTimeLeft() {
 				txt = "expired";
 				try { $("#pausedExpiry").text(txt); } catch (e0) {}
 				try { $("#pausedTime").html(boxesDhms(0)); } catch (e1) {}
-				setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
+				var lastZero = 0;
+				try { lastZero = parseInt(getSessionValue("__jfPauseZeroReload") || "0", 10) || 0; } catch (e2) {}
+				if (Date.now() - lastZero > 10000) {
+					try { setSessionValue("__jfPauseZeroReload", String(Date.now())); } catch (e3) {}
+					setTimeout(function () { try { window.location.reload(); } catch (e) {} }, 200);
+				}
 				return;
 			} else {
 				txt = formatExpiryLeft(m.validUntil);
@@ -448,7 +454,11 @@ function armLogoutNow() {
 	try { if (window.__refreshTimer) { clearInterval(window.__refreshTimer); window.__refreshTimer = null; } } catch (e) {}
 	try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
 	try { if (window.__logoutTimer) { clearTimeout(window.__logoutTimer); } } catch (e) {}
-	window.__logoutTimer = setTimeout(function () { try { if (document.logout && document.logout.submit) { document.logout.submit(); } } catch (e) {} }, 6000);
+	window.__logoutTimer = setTimeout(function () {
+		var submitLogout = function () { try { if (document.logout && document.logout.submit) { document.logout.submit(); } } catch (e) {} };
+		if (typeof routerSiteGuard === "function") { routerSiteGuard(submitLogout); return; }
+		submitLogout();
+	}, 6000);
 }
 
 function startCountdown() {

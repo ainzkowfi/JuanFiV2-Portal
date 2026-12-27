@@ -4,6 +4,41 @@ function vendoUrl(path) {
 	return v + path;
 }
 
+function routerSiteGuard(cb, quiet) {
+	var done = false;
+	function finish(ok) {
+		if (done) { return; }
+		done = true;
+		if (ok) { try { window.__siteGuardOkAt = Date.now(); window.__siteGuardOkVal = expected; } catch (eS) {} try { cb(); } catch (e) {} return; }
+		if (!quiet) {
+			try {
+				$.toast({ title: "Not connected", content: "Not connected to the hotspot Wi-Fi. Reconnect to this hotspot and try again.", type: "error", delay: 6000 });
+			} catch (e) {}
+		}
+	}
+	var expected = "";
+	try {
+		if (typeof siteIdSuffix !== "undefined" && siteIdSuffix && !__siteIdFallback) { expected = String(siteIdSuffix).toUpperCase(); }
+	} catch (e) {}
+	if (!expected) { finish(false); return; }
+	try {
+		if (window.__siteGuardOkVal === expected && window.__siteGuardOkAt && (Date.now() - window.__siteGuardOkAt) < 1500) { finish(true); return; }
+	} catch (eReuse) {}
+	try {
+		$.ajax({
+			type: "GET",
+			url: "/data/site-id.txt?date=" + (new Date().getTime()),
+			timeout: ROUTER_TIMEOUT,
+			cache: false,
+			dataType: "text"
+		}).done(function (data) {
+			var m = String(data == null ? "" : data).replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+			if (!/^[A-Z0-9]{4,32}$/.test(m)) { finish(false); return; }
+			finish(m === expected);
+		}).fail(function () { finish(false); });
+	} catch (e) { finish(false); }
+}
+
 function loadSettings() {
 	var d = $.Deferred();
 	var settled = false, localFail = false, sharedFail = false;
@@ -129,7 +164,7 @@ function probePauseState() {
 	function once(rem) {
 		function codeCheck(record, unknown) {
 			probeCodePauseMarker().done(function (cm) {
-				if (cm) { d.resolve({ marker: cm, record: true }); return; }
+				if (cm) { try { cm.fromIndex = true; } catch (eFI) {} d.resolve({ marker: cm, record: true }); return; }
 
 				if (rem > 0) { setTimeout(function () { once(rem - 1); }, 300); return; }
 				if (unknown) { d.resolve({ marker: null, record: true, unknown: true }); return; }
@@ -144,8 +179,9 @@ function probePauseState() {
 				var looksRecord = raw.length > 0 && raw.length <= 300 && raw.indexOf("<") < 0 && raw.indexOf("#") > 0 && raw !== "not found";
 				codeCheck(looksRecord, false);
 			})
-			.fail(function () {
-				codeCheck(true, true);
+			.fail(function (xhr) {
+				var gone = !!(xhr && xhr.status === 404);
+				codeCheck(!gone, !gone);
 			});
 	}
 	once(left);
@@ -178,10 +214,24 @@ function livePortalState(cb) {
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
 				var nowMs = (new Date()).getTime();
-				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
-				if (m && !mExpired) {
+				if (m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs) { m = null; }
+				if (m) {
 					try { window.__pauseMarker = m; } catch (e) {}
+					try { savePauseCache(m); } catch (eSC) {}
 					cb("paused");
+					return;
+				}
+				if (res && res.unknown) {
+					var cached = null;
+					try { cached = getPauseCache(); } catch (eGC) {}
+					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() <= nowMs));
+					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
+					if (cachedOk) {
+						try { window.__pauseMarker = cached; } catch (eCM) {}
+						cb("paused");
+						return;
+					}
+					cb(null);
 					return;
 				}
 				cb("login");
@@ -193,6 +243,7 @@ function livePortalState(cb) {
 function liveSyncCheck(fromWake) {
 	var d = $.Deferred();
 	if (liveSyncBlocked() || window.__liveSyncBusy) { d.resolve(); return d.promise(); }
+	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { d.resolve(); return d.promise(); } } catch (eRB0) {}
 	var cur = STATE;
 	if (!cur) { d.resolve(); return d.promise(); }
 
@@ -211,7 +262,7 @@ function liveSyncCheck(fromWake) {
 	try {
 		livePortalState(function (next) {
 			try {
-				if (next && next !== cur && !liveSyncBlocked() && STATE === cur) {
+				if (next && next !== cur && !liveSyncBlocked() && STATE === cur && !(typeof routerIsBlocked === "function" && routerIsBlocked())) {
 					window.__liveSyncReloading = true;
 					try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); window.__pausedTimer = null; } } catch (e) {}
 					try { if (window.remainingTimer) { clearInterval(window.remainingTimer); window.remainingTimer = null; } } catch (e) {}
@@ -237,12 +288,25 @@ function scheduleLiveSync(delay) {
 function startLiveSync() {
 	if (window.__liveSyncStarted) { return; }
 	window.__liveSyncStarted = true;
-	var wake = function () { liveSyncCheck(true); };
+	var wake = function () {
+		liveSyncCheck(true);
+		setTimeout(function () { liveSyncCheck(true); }, 2500);
+	};
 	try {
 		document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake(); } });
 		window.addEventListener("focus", wake);
 		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
 		window.addEventListener("online", wake);
+	} catch (e) {}
+	try {
+		if (window.__portalSlowTimer) { clearInterval(window.__portalSlowTimer); }
+		window.__portalSlowTimer = setInterval(function () {
+			try {
+				if (document.hidden || STATE !== "login") { return; }
+				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; }
+				liveSyncCheck(true);
+			} catch (e) {}
+		}, 30000);
 	} catch (e) {}
 	scheduleLiveSync(10000);
 }

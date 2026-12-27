@@ -105,7 +105,14 @@ function cancelCoinForfeit() {
 
 function insertBtnAction() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; } } catch (eR) {}
+	if (typeof routerSiteGuard === "function") {
+		routerSiteGuard(function () { try { insertBtnActionNow(); } catch (e) {} });
+		return false;
+	}
+	return insertBtnActionNow();
+}
 
+function insertBtnActionNow() {
 	if (insertingCoin) { return false; }
 	topUpGen++;
 
@@ -274,7 +281,14 @@ function callTopupAPI(retryCount, gen) {
 }
 
 function saveVoucherBtnAction() {
+	if (typeof routerSiteGuard === "function") {
+		routerSiteGuard(function () { try { saveVoucherBtnActionNow(); } catch (e) {} });
+		return;
+	}
+	saveVoucherBtnActionNow();
+}
 
+function saveVoucherBtnActionNow() {
 	if (window.__useVoucherBusy) { return; }
 	window.__useVoucherBusy = true;
 	paintCoinStage();
@@ -362,8 +376,9 @@ function autoLoginAfterUseVoucher() {
 
 		setReLoginFlag();
 		setTimeout(function () {
-			try { document.logout.submit(); }
-			catch (e) { location.reload(); }
+			var sub = function () { try { document.logout.submit(); } catch (e) { location.reload(); } };
+			if (typeof routerSiteGuard === "function") { routerSiteGuard(sub); return; }
+			sub();
 		}, 3000);
 	} else {
 		setTimeout(function () {
@@ -561,6 +576,14 @@ function notifyConvertFail(errorCode) {
 
 function convertVoucherAction() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	if (typeof routerSiteGuard === "function") {
+		routerSiteGuard(function () { try { convertVoucherActionNow(); } catch (e) {} });
+		return;
+	}
+	convertVoucherActionNow();
+}
+
+function convertVoucherActionNow() {
 	var vc = "";
 	try { vc = String($("#convertVoucherCode").val() || "").trim(); } catch (e) {}
 	if (!vc) { notifyConvertFail("convertVoucher.empty"); return; }

@@ -331,6 +331,8 @@ function cancelAutoLogin() {
 
 function autoLoginAllowed() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; } } catch (eR) {}
+	try { if (window.__pauseProbeUnknown) { return false; } } catch (ePU) {}
+	try { if (typeof getPauseMarkerPending === "function" && getPauseMarkerPending()) { return false; } } catch (ePM) {}
 	try { if (window.__voucherTouched) { return false; } } catch (e) {}
 	try { if (typeof insertingCoin !== "undefined" && insertingCoin) { return false; } } catch (e2) {}
 
@@ -525,17 +527,6 @@ function boot() {
 	try { startRouterWatch(); } catch (eWatch) {}
 	try { bootDone = false; } catch (e) {}
 	try { __diag.t0 = Date.now(); } catch (e) {}
-	try {
-		if (getStorageValue("portalBuild") !== "r5") {
-			var wipeKeys = ["activeVoucher", "isPaused", "forceLogout",
-				"redirectLogin", "ignoreSaveCode", "insertCoinRefreshed",
-				"totalCoinReceived", "reLogin", "selectedVendo"];
-			for (var w = 0; w < wipeKeys.length; w++) { eraseCookie(wipeKeys[w]); }
-			wipePortalStorage();
-			setStorageValue("portalBuild", "r5");
-			voucher = "";
-		}
-	} catch (e) { }
 
 	var __earlyDetectP = null;
 	try { loadSiteId(); } catch (e) {}
@@ -614,8 +605,9 @@ function bootRest(earlyDetectP) {
 		if (state == "login") {
 			// Wait for the background pause probe before any auto-login.
 			var startResume = function () { try { timedStep("Checking session", resumeSession(), true); } catch (e) {} };
-			if (window.__earlyPauseProbe && window.__earlyPauseProbe.always) { window.__earlyPauseProbe.always(startResume); }
-			else { startResume(); }
+			if (window.__earlyPauseProbe && window.__earlyPauseProbe.done) {
+				window.__earlyPauseProbe.done(function (probeRes) { if (probeRes !== "unknown") { startResume(); } });
+			} else { startResume(); }
 		} else if (state != "paused") {
 			try { timedStep("Loading session", showValidity(), true); } catch (e) {}
 			try { timedStep("Checking voucher", validateStatusVoucher(), true); } catch (e) {}
@@ -679,7 +671,10 @@ function detectState() {
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
 				var nowMs = (new Date()).getTime();
-				var mExpired = !!(m && m.validUntil && m.validUntil.getTime() <= nowMs);
+				// The MAC file is the router's own truth. Only the shared code
+				// index may outlive the code, so the phone clock rejects just that.
+				var indexExpired = !!(m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs);
+				if (indexExpired) { m = null; }
 				var pending = getPauseMarkerPending();
 
 				var hasLoginErr = false;
@@ -687,14 +682,32 @@ function detectState() {
 					hasLoginErr = !!(String(typeof loginError !== "undefined" && loginError ? loginError : "").trim()
 						|| String(typeof loginErrorOrig !== "undefined" && loginErrorOrig ? loginErrorOrig : "").trim());
 				} catch (eLE) {}
-				if (m && !mExpired && !hasLoginErr) {
+				if (m && !hasLoginErr) {
 					try { window.__pauseMarker = m; } catch (e) {}
+					try { savePauseCache(m); } catch (eSC) {}
+					try { window.__pauseProbeUnknown = false; } catch (ePU) {}
 					try { if (STATE === "login") { render("paused"); } } catch (ePV) {}
 					try { earlyPause.resolve("paused"); } catch (ePR) {}
 					return;
 				}
 				try { window.__pauseMarker = null; } catch (e) {}
-				if (pending && (mExpired || (res && !res.record))) {
+				if (res && res.unknown && !hasLoginErr) {
+					try { window.__pauseProbeUnknown = true; } catch (ePU2) {}
+					var cached = null;
+					try { cached = getPauseCache(); } catch (eGC) {}
+					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() <= nowMs));
+					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
+					if (cachedOk) {
+						try { window.__pauseMarker = cached; } catch (eCM) {}
+						try { if (STATE === "login") { render("paused"); } } catch (ePV2) {}
+						try { earlyPause.resolve("paused"); } catch (ePR3) {}
+						return;
+					}
+					try { earlyPause.resolve("unknown"); } catch (ePR4) {}
+					return;
+				}
+				try { window.__pauseProbeUnknown = false; } catch (ePU3) {}
+				if (pending && res && !res.unknown && !m) {
 					try { window.__pauseExpired = true; } catch (e) {}
 				}
 				try { earlyPause.resolve("login"); } catch (ePR2) {}
@@ -734,6 +747,7 @@ function detectState() {
 function resumeSession() {
 	var d = $.Deferred();
 	if (typeof STATE !== 'undefined' && STATE != "login") { d.resolve(); return d.promise(); }
+	if (window.__pauseProbeUnknown) { d.resolve(); return d.promise(); }
 
 	var eh = String(loginError == null ? "" : loginError).toLowerCase();
 	try {
@@ -901,6 +915,7 @@ function resumeSession() {
 			if (latePause) {
 				try {
 					window.__pauseMarker = latePause;
+					savePauseCache(latePause);
 					render("paused");
 				} catch (e) {}
 				d.resolve();
@@ -1024,8 +1039,61 @@ function newLogin() {
 	location.reload();
 }
 
+function togglePausedRecovery() {
+	var body = document.getElementById("pausedRecoverBody");
+	var link = document.getElementById("pausedRecoverToggle");
+	if (!body) { return; }
+	var show = (body.style.display === "none" || !body.style.display);
+	body.style.display = show ? "block" : "none";
+	if (link) { link.setAttribute("aria-expanded", show ? "true" : "false"); }
+	if (show) {
+		var inp = document.getElementById("pausedRecoverInput");
+		if (inp && inp.focus) { try { inp.focus(); } catch (e) {} }
+	}
+}
+
+function checkPausedCode() {
+	var input = document.getElementById("pausedRecoverInput");
+	var code = input ? String(input.value || "").trim() : "";
+	var err = document.getElementById("pausedRecoverErr");
+	var say = function (t) { try { if (err) { err.textContent = t || ""; err.style.display = t ? "block" : "none"; } } catch (e) {} };
+	say("");
+	if (!code) { say("Enter your voucher code."); return; }
+	if (code.length > 64 || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(code)) { say("That does not look like a voucher code."); return; }
+	try { if (typeof isMemberUser === "function" && isMemberUser(code)) { say("Member accounts cannot be paused."); return; } } catch (e) {}
+	var go = function () {
+		$.ajax({
+			type: "GET",
+			url: "/data/paused-" + encodeURIComponent(code) + ".txt?query=" + (new Date().getTime()),
+			timeout: ROUTER_TIMEOUT,
+			dataType: "text"
+		}).done(function (data) {
+			var m = parsePauseMarker(data);
+			if (!m || String(m.code).toLowerCase() !== code.toLowerCase()) { say("No paused session found for that code on this Wi-Fi."); return; }
+			try { window.__pauseMarker = m; } catch (e1) {}
+			try { window.__pauseProbeUnknown = false; } catch (e2) {}
+			try { savePauseCache(m); } catch (e3) {}
+			try { setPausedCode(m.code); } catch (e4) {}
+			try { voucher = m.code; window.currentVoucher = m.code; } catch (e5) {}
+			try { render("paused"); } catch (e6) {}
+		}).fail(function (xhr) {
+			if (xhr && xhr.status === 404) { say("No paused session found for that code on this Wi-Fi."); }
+			else { say("Could not check the pause just now. Try again."); }
+		});
+	};
+	if (typeof routerSiteGuard === "function") { routerSiteGuard(go); } else { go(); }
+}
+
 function resumePaused() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	if (typeof routerSiteGuard === "function") {
+		routerSiteGuard(function () { try { resumePausedNow(); } catch (e) {} });
+		return;
+	}
+	resumePausedNow();
+}
+
+function resumePausedNow() {
 	var m = window.__pauseMarker || null;
 	var vc = (m && m.code) || voucher || getActiveVoucher() || "";
 	if (!vc) {
@@ -1047,7 +1115,14 @@ function resumePaused() {
 
 function pause() {
 	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	if (typeof routerSiteGuard === "function") {
+		routerSiteGuard(function () { try { pauseNow(); } catch (e) {} });
+		return;
+	}
+	pauseNow();
+}
 
+function pauseNow() {
 	var isMember = !!window.__memberName;
 
 	var vc = voucher || getActiveVoucher();
@@ -1088,21 +1163,50 @@ function pause() {
 	window.__internalNav = true;
 
 	var pausedOut = false;
-	var goLogin = function () {
+	var leaveForLogin = function () {
 		if (pausedOut) { return; }
 		pausedOut = true;
 		try { window.location.replace("login"); } catch (e) { location.reload(); }
 	};
-	setTimeout(goLogin, 5000);
+	var failPause = function () {
+		if (pausedOut) { return; }
+		pausedOut = true;
+		window.__internalNav = false;
+		try { window.__pauseActionBusy = false; } catch (eB) {}
+		try { removePausedFlag(); } catch (eF) {}
+		try { $.toast({ title: "Pause failed", content: "Your session is still active. Check the connection and tap PAUSE again.", type: "error", delay: 6000 }); } catch (eT) {}
+		setTimeout(function () { try { window.location.replace("status"); } catch (e1) { location.reload(); } }, 1800);
+	};
+	var hardTimeout = setTimeout(function () { failPause(); }, 15000);
+	var confirmPause = function (triesLeft) {
+		probePauseState().done(function (res) {
+			var m = res && res.marker;
+			var nowMs = (new Date()).getTime();
+			var idxExpired = !!(m && m.fromIndex && m.validUntil && m.validUntil.getTime() <= nowMs);
+			if (m && !idxExpired) {
+				clearTimeout(hardTimeout);
+				try { window.__pauseMarker = m; } catch (eM) {}
+				try { savePauseCache(m); } catch (eSC) {}
+				leaveForLogin();
+				return;
+			}
+			if (triesLeft > 0) {
+				setTimeout(function () {
+					try {
+						fetch(document.logout.action, { method: "GET", cache: "no-store", credentials: "same-origin" })
+							.then(function () { confirmPause(triesLeft - 1); })
+							.catch(function () { confirmPause(triesLeft - 1); });
+					} catch (e2) { confirmPause(triesLeft - 1); }
+				}, 600);
+				return;
+			}
+			clearTimeout(hardTimeout);
+			failPause();
+		});
+	};
 	try {
-		var pauseCtl = null;
-		try { pauseCtl = new AbortController(); setTimeout(function () { try { pauseCtl.abort(); } catch (e) {} }, 4000); } catch (e) { pauseCtl = null; }
-		fetch(document.logout.action, { method: "GET", cache: "no-store", signal: pauseCtl ? pauseCtl.signal : undefined })
-			.then(function () {
-				goLogin();
-			})
-			.catch(function () {
-				goLogin();
-			});
-	} catch (e) { goLogin(); }
+		fetch(document.logout.action, { method: "GET", cache: "no-store", credentials: "same-origin" })
+			.then(function () { confirmPause(1); })
+			.catch(function () { confirmPause(1); });
+	} catch (e) { confirmPause(1); }
 }
