@@ -131,7 +131,7 @@ function insertBtnActionNow() {
 	$("#progressDiv").attr("aria-valuenow", 100).attr("aria-valuetext", "Waiting for coins");
 	$("#progressDiv").removeClass("time-half time-low").addClass("time-ok");
 
-	$("#progressLabel").text("Confirming purchase…");
+	$("#progressLabel").text("Waiting for coins");
 	$("#saveVoucherButton").prop('disabled', true);
 	$("#cncl").prop('disabled', false);
 	$("#loaderDiv").attr("class", "spinner");try{$("#paidNote").text("Confirming purchase…");}catch(e){}
@@ -435,7 +435,6 @@ function checkCoin() {
 				if (remainTime == 0) {
 					if (totalCoinReceived > 0) {
 
-						$.toast({ title: 'Time is up', content: 'Confirming your purchase of ' + totalCoinReceived + ' peso(s)…', type: 'info', delay: 4000 });
 						$("#saveVoucherButton").prop('disabled', true);
 						$("#cncl").prop('disabled', true);
 						saveVoucherBtnAction();

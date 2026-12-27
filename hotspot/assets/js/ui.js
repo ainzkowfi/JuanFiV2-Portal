@@ -830,7 +830,6 @@ function paintCoinStage() {
 		var open = false;
 		try { open = !!panel && panel.offsetParent !== null; } catch (e) { open = !!panel && panel.style.display != "none"; }
 		if (!open) { txt = ""; }
-		else if (window.__useVoucherBusy) { txt = "Confirming your purchase\u2026"; }
 
 	} catch (e) { txt = ""; }
 	try { el.textContent = txt; el.style.display = txt ? "" : "none"; } catch (e) {}
