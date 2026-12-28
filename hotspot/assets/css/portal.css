@@ -1795,17 +1795,26 @@ body {
 
 .memfield .memEyeBtn {
 	flex: 0 0 auto;
-	align-self: center;
-	margin: 0 8px;
-	width: 28px;
-	height: 28px;
+	align-self: stretch;
+	margin: 0;
+	width: 44px;
+	height: auto;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	border: none;
-	background: transparent;
-	color: inherit;
+	border-radius: 0;
+	background: #fff;
+	color: #1a1a1a;
 	cursor: pointer;
+}
+.memfield .memEyeBtn:active,
+.memfield .memEyeBtn:focus-visible {
+	background: #f0f0f0;
+	color: #1a1a1a;
+}
+.memfield:focus-within .memEyeBtn {
+	background: #f0f0f0;
 }
 
 .memlogin {
