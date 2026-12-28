@@ -1788,6 +1788,21 @@ body {
 	outline-offset: 2px;
 }
 
+.memfield .memEyeBtn {
+	flex: 0 0 auto;
+	align-self: center;
+	margin: 0 8px;
+	width: 28px;
+	height: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+}
+
 .memlogin {
 	width: 100%;
 	min-height: 46px;
