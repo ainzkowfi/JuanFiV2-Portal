@@ -431,13 +431,16 @@ function prefillMemberFormFromName(name) {
 }
 
 // A paused member account (its username recorded as the pause code):
-// clear the voucher/pause state, pre-fill the member form from the
-// remembered credentials, and log back in via doLoginMember().
+// clear the voucher/pause state and pre-fill the member form from the
+// remembered credentials. No auto-submit: the member stays on the
+// login screen after a pause.
 function resumeMemberFromPauseCode(name) {
 	try { voucher = ""; window.currentVoucher = ""; } catch (e) {}
 	try { removeActiveVoucher(); } catch (e) {}
+	// Pre-fill the member form from the remembered credentials, but do
+	// NOT auto-submit: the member stays on the login screen after a
+	// pause, and logs in manually (tap Login).
 	try { prefillMemberFormFromName(name); } catch (e) {}
-	try { doLoginMember(); } catch (e) {}
 	try { removePausedFlag(); } catch (e) {}
 	try { removeSessionValue("__jfPauseCode"); } catch (e) {}
 	try { removeSessionValue("__jfPauseHold"); } catch (e) {}
@@ -971,8 +974,8 @@ function resumeSession() {
 		if (!pv) { try { pv = getActiveVoucher() || ""; } catch (e) {} }
 		if (pv) {
 			if (typeof isMemberUser === "function" && isMemberUser(pv)) {
-				// A paused member account: prefill the member form from the
-				// remembered credentials and log back in automatically.
+				// A paused member account: prefill the member form from
+				// the remembered credentials (no auto re-login).
 				try { resumeMemberFromPauseCode(pv); } catch (e) {}
 			} else {
 				voucher = pv;
