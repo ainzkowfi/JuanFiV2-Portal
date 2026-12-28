@@ -4,7 +4,7 @@
 
 <head>
 	<meta charset="utf-8">
-	<link rel="stylesheet" href="assets/css/portal.css?v=7a91cb45">
+	<link rel="stylesheet" href="assets/css/portal.css?v=a9e66c86">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -70,6 +70,18 @@
 				head.__touchedBound = true;
 				head.addEventListener("click", touched);
 			}
+		})();
+
+		(function () {
+			var el = document.getElementById("memberPassword");
+			var btn = document.getElementById("memberPasswordToggle");
+			if (!el || !btn) { return; }
+			btn.addEventListener("click", function () {
+				var shown = el.type !== "password";
+				el.type = shown ? "password" : "text";
+				btn.textContent = shown ? "Show" : "Hide";
+				btn.setAttribute("aria-pressed", shown ? "false" : "true");
+			});
 		})();
 </script>
 
@@ -147,6 +159,7 @@
 				<div class="memfield">
 					<label for="memberPassword">Password</label>
 					<input name="password" id="memberPassword" type="password" autocomplete="current-password" required />
+					<button type="button" id="memberPasswordToggle" class="memShowToggle" aria-pressed="false">Show</button>
 				</div>
 				<button class="btn btn-primary memlogin" type="submit" value="Connect">Login</button>
 			</form>

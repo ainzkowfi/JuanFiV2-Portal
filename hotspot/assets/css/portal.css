@@ -1788,6 +1788,21 @@ body {
 	outline-offset: 2px;
 }
 
+.memfield .memShowToggle {
+	flex: 0 0 auto;
+	align-self: center;
+	margin: 0 8px;
+	min-height: 32px;
+	padding: 4px 10px;
+	border: 1px solid rgba(160, 160, 160, .4);
+	border-radius: 8px;
+	background: #fff;
+	color: #1a1a1a;
+	font-size: 12px;
+	font-weight: 700;
+	cursor: pointer;
+}
+
 .memlogin {
 	width: 100%;
 	min-height: 46px;
