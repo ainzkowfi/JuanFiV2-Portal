@@ -1788,18 +1788,18 @@ body {
 	outline-offset: 2px;
 }
 
-.memfield .memShowToggle {
+.memfield .memEyeBtn {
 	flex: 0 0 auto;
 	align-self: center;
 	margin: 0 8px;
-	min-height: 32px;
-	padding: 4px 10px;
-	border: 1px solid rgba(160, 160, 160, .4);
-	border-radius: 8px;
-	background: #fff;
-	color: #1a1a1a;
-	font-size: 12px;
-	font-weight: 700;
+	width: 28px;
+	height: 28px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	background: transparent;
+	color: inherit;
 	cursor: pointer;
 }
 
