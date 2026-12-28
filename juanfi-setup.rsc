@@ -2,7 +2,6 @@
 # Import once:  /import juanfi-setup.rsc
 #
 # This script does exactly these things, nothing else:
-#   - a config backup first, so a bad import can be rolled back
 #   - NTP client (RouterOS 6 and 7 syntax)
 #   - time zone Asia/Manila
 #   - hotspot profile login-by + trial
@@ -24,15 +23,8 @@
 :local VENDO "10.0.0.254";
 
 :put "=== JuanFiV2 setup ===";
-
-# --- config backup ---
-# Every section below is a setting, and a wrong import used to mean re-entering
-# the whole hotspot by hand. /export writes the current configuration to a
-# readable .rsc on the router BEFORE anything here is touched; put it back with
-# /import jf-backup-before-setup.rsc. It overwrites the previous backup, so the
-# file always names the state just before the latest import. Passwords are
-# masked in an export, so keep the admin password somewhere else as well.
-:do { /export file=jf-backup-before-setup } on-error={ :log warning "setup: config backup not written" };
+:local fails 0;
+:put "[1/8] Finding hotspot files...";
 
 # --- hotspot html directory: only needed so the site-id file lands where the
 # --- portal looks for it. Reads the profile, then probes the usual folders.
@@ -51,22 +43,40 @@
 };
 :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
 :local dataDir ($HSFilePath . "/data");
-:put ("portal files = " . $HSFilePath);
-:if ([/file find name=($HSFilePath . "/portal.html")] = "") do={ :log warning ("setup: no portal.html under " . $HSFilePath) };
+:put ("      folder: " . $HSFilePath);
+:if ([/file find name=($HSFilePath . "/portal.html")] = "") do={
+  :put "      FAILED: portal.html not found"; :set fails ($fails + 1);
+  :log warning ("setup: no portal.html under " . $HSFilePath);
+} else={ :put "      OK" };
 
 # --- NTP + timezone ---
+:put "[2/8] Setting NTP and time zone...";
 :local rosV "";
 :do { :set rosV [:pick [/system resource get version] 0 1] } on-error={ :set rosV "" };
 :local ntpCmd "";
 :if ($rosV = "7") do={ :set ntpCmd ("/system ntp client set enabled=yes servers=" . $NTP1 . "," . $NTP2) } else={ :set ntpCmd ("/system ntp client set enabled=yes primary-ntp=" . $NTP1 . " secondary-ntp=" . $NTP2) };
-:do { :local ntpFn [:parse $ntpCmd]; $ntpFn } on-error={ :log warning "setup: NTP not configurable" };
-:do { /system clock set time-zone-name=Asia/Manila } on-error={ :log warning "setup: timezone not set" };
+:do { :local ntpFn [:parse $ntpCmd]; $ntpFn; :put "      NTP: OK" } on-error={ :put "      NTP: FAILED"; :set fails ($fails + 1); :log warning "setup: NTP not configurable" };
+:do { /system clock set time-zone-name=Asia/Manila; :put "      time zone: OK" } on-error={ :put "      time zone: FAILED"; :set fails ($fails + 1); :log warning "setup: timezone not set" };
 
 # --- hotspot profile: login-by + trial ---
-:do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
+:put "[3/8] Setting hotspot profile...";
+:if ([:len [/ip hotspot profile find name=$PROF]] = 0) do={
+  :put ("      FAILED: no hotspot profile named " . $PROF); :set fails ($fails + 1);
+  :log warning ("setup: no hotspot profile named " . $PROF);
+} else={
+  :do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-user-profile=default; :put "      login methods: OK" } on-error={ :put "      login methods: FAILED"; :set fails ($fails + 1); :log warning "setup: login-by not set" };
+  # trial uptime is version-specific, so it is set separately
+  :do { /ip hotspot profile set [find name=$PROF] trial-uptime-limit=5m trial-uptime-reset=1d; :put "      trial time: OK" } on-error={ :put "      trial time: FAILED"; :set fails ($fails + 1); :log warning "setup: trial-uptime not set" };
+};
 
 # --- default user profile: idle + keepalive + status autorefresh ---
-:do { /ip hotspot user profile set default idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
+:put "[4/8] Setting default user profile...";
+:if ([:len [/ip hotspot user profile find name="default"]] = 0) do={
+  :put "      FAILED: no user profile named default"; :set fails ($fails + 1);
+  :log warning "setup: no user profile named default";
+} else={
+  :do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m; :put "      OK" } on-error={ :put "      FAILED"; :set fails ($fails + 1); :log warning "setup: default user profile not set" };
+};
 
 # --- user profiles: shared-users is deliberately left alone ---
 # This used to raise every profile to shared-users=2 so a second device could
@@ -81,21 +91,31 @@
 # device that uses it, then never removes it. The list therefore grows forever
 # and unused trial names crowd the real vouchers. Only a trial user with no live
 # session is removed here, so an active trial keeps running.
+:put "[5/8] Removing leftover trial users...";
+:local removed 0;
 :foreach jfTU in=[/ip hotspot user find] do={
   :do {
     :local jfTName [/ip hotspot user get $jfTU name];
     :if ([:pick $jfTName 0 2] = "T-") do={
       :if ([:len [/ip hotspot active find user=$jfTName]] = 0) do={
-        /ip hotspot user remove $jfTU
+        /ip hotspot user remove $jfTU;
+        :set removed ($removed + 1);
       }
     }
-  } on-error={ :log warning "setup: a trial user was not removed" }
+  } on-error={ :put "      FAILED: a trial user was not removed"; :set fails ($fails + 1); :log warning "setup: a trial user was not removed" }
 };
+:put ("      done, removed: " . $removed);
 
 # --- FastTrack bypass for the hotspot subnets ---
+:put "[6/8] Adding FastTrack bypass rule...";
 :if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
-  :do { /ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 place-before="top" comment="hotspot before fasttrack" } on-error={ :log warning "setup: fasttrack rule not added" };
-};
+  :do {
+    :local r [/ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 comment="hotspot before fasttrack"];
+    :local top [:pick [/ip firewall filter find where !dynamic] 0];
+    :if ($top != $r) do={ /ip firewall filter move $r destination=$top };
+    :put "      OK";
+  } on-error={ :put "      FAILED"; :set fails ($fails + 1); :log warning "setup: fasttrack rule not added" };
+} else={ :put "      already there, skipped" };
 
 # --- the vendo must be reachable before anyone logs in ---
 # The rate list on the login page is read straight from the vendo by a phone
@@ -107,21 +127,28 @@
 # JuanFi's own setup allowlists the vendo for this; the three rules below are
 # the same ones, kept here so they survive a fresh hotspot build. Run the
 # script once per vendo address in a multi-vendo site.
+:put ("[7/8] Allowing vendo " . $VENDO . "...");
 :if ([:len [/ip hotspot walled-garden ip find dst-address=$VENDO]] = 0) do={
-  :do { /ip hotspot walled-garden ip add action=accept dst-address=$VENDO comment="vendo" } on-error={ :log warning "setup: vendo walled-garden not added" }
+  :do { /ip hotspot walled-garden ip add action=accept dst-address=$VENDO comment="vendo"; :put "      walled-garden: added" } on-error={ :put "      walled-garden: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo walled-garden not added" }
 } else={
-  :do { /ip hotspot walled-garden ip set [find dst-address=$VENDO] action=accept disabled=no } on-error={ :log warning "setup: vendo walled-garden not updated" }
+  :do { /ip hotspot walled-garden ip set [find dst-address=$VENDO] action=accept disabled=no; :put "      walled-garden: updated" } on-error={ :put "      walled-garden: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo walled-garden not updated" }
 };
 # bypassed, so the vendo's own traffic is not held at the login page either
 :if ([:len [/ip hotspot ip-binding find address=$VENDO]] = 0) do={
-  :do { /ip hotspot ip-binding add address=$VENDO type=bypassed comment="vendo" } on-error={ :log warning "setup: vendo ip-binding not added" }
-};
+  :do { /ip hotspot ip-binding add address=$VENDO type=bypassed comment="vendo"; :put "      ip-binding: added" } on-error={ :put "      ip-binding: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo ip-binding not added" }
+} else={ :put "      ip-binding: already there" };
 # and the vendo may reach the router itself (API, DNS) with nobody logged in
 :if ([:len [/ip firewall filter find chain=input comment="vendo"]] = 0) do={
-  :do { /ip firewall filter add chain=input action=accept src-address=$VENDO place-before=0 comment="vendo" } on-error={ :log warning "setup: vendo input rule not added" }
-};
+  :do {
+    :local r [/ip firewall filter add chain=input action=accept src-address=$VENDO comment="vendo"];
+    :local top [:pick [/ip firewall filter find where !dynamic] 0];
+    :if ($top != $r) do={ /ip firewall filter move $r destination=$top };
+    :put "      input rule: added";
+  } on-error={ :put "      input rule: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo input rule not added" }
+} else={ :put "      input rule: already there" };
 
 # --- site id (written once, never overwritten) ---
+:put "[8/8] Writing site-id and scheduler (may take a few seconds)...";
 :local siteFile ($dataDir . "/site-id.txt");
 :local siteOld "";
 :do { :set siteOld [/file get [find name=$siteFile] contents] } on-error={ :set siteOld "" };
@@ -176,6 +203,7 @@
 /system scheduler add name="juanfi-site-id" start-time=startup interval=5m on-event="/system script run juanfi-site-id" policy=read,write,ftp,test;
 
 # --- done ---
+:do { :put ("      site-id: " . [/file get [find name=$siteFile] contents]) } on-error={ :put "      site-id: FAILED (missing)"; :set fails ($fails + 1) };
+:if ([:len [/system scheduler find name~"juanfi-site-id"]] = 2) do={ :put "      scheduler: OK" } else={ :put "      scheduler: FAILED"; :set fails ($fails + 1) };
 :put ([/system clock get date] . " " . [/system clock get time]);
-:do { :put ("site-id  = " . [/file get [find name=$siteFile] contents]) } on-error={ :put "site-id  = MISSING" };
-:put "=== juanfi-setup done ===";
+:if ($fails = 0) do={ :put "=== DONE: all steps OK ===" } else={ :put ("=== DONE with " . $fails . " problem(s), see FAILED lines above ===") };
