@@ -299,11 +299,11 @@
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
 		<script src="assets/js/pure.js?v=d3997514"></script>
 		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=69bdefb9"></script>
-		<script src="assets/js/net.js?v=db252863"></script>
-		<script src="assets/js/ui.js?v=e3c5d90c"></script>
-		<script src="assets/js/coin.js?v=8847c8fd"></script>
-		<script src="assets/js/core.js?v=b15dc1fb"></script>
+		<script src="assets/js/store.js?v=2b395cb6"></script>
+		<script src="assets/js/net.js?v=9361eb95"></script>
+		<script src="assets/js/ui.js?v=a176c198"></script>
+		<script src="assets/js/coin.js?v=97a3b9e1"></script>
+		<script src="assets/js/core.js?v=80f3562f"></script>
 		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }
@@ -342,7 +342,7 @@
 			}
 
 			function doLogin() {
-				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
+				if (typeof routerIsOffline === "function" && routerIsOffline()) { return false; }
 				var vc = $("#voucherInput").val() || window.currentVoucher || "";
 				if (vc == "") {
 					$.toast({ title: 'Error', content: 'Please enter your voucher code first', type: 'error', delay: 3000 });
@@ -361,23 +361,44 @@
 				}
 
 			try {
-				if (typeof isMemberUser === "function" && isMemberUser(vc)) {
+				var memberSectionOn = (typeof showMemberSection === "undefined" || showMemberSection);
+				if (memberSectionOn && typeof isMemberUser === "function" && isMemberUser(vc)) {
 					// A member username must never be submitted as a voucher
 					// (that sends it with an empty password and loops on
 					// "not found"). Route it to the member form instead.
 					try { if (typeof removeActiveVoucher === "function") { removeActiveVoucher(); } } catch (e) { }
 					try { voucher = ""; window.currentVoucher = ""; } catch (e) { }
 					try { $("#voucherInput").val(""); } catch (e) { }
+					var memberPwFilled = false;
 					try {
-						document.login.username.value = vc;
-						var mb = document.getElementById("memberSectionBody");
-						if (mb) { mb.style.display = "block"; }
-						var mh = document.getElementById("memberSectionBodyHead");
-						if (mh) { mh.setAttribute("aria-expanded", "true"); }
+						if (typeof prefillMemberFormFromName === "function") {
+							prefillMemberFormFromName(vc);
+						} else {
+							document.login.username.value = vc;
+							var mb = document.getElementById("memberSectionBody");
+							if (mb) { mb.style.display = "block"; }
+							var mh = document.getElementById("memberSectionBodyHead");
+							if (mh) { mh.setAttribute("aria-expanded", "true"); }
+						}
+						var ms = document.getElementById("memberSection");
+						if (ms) {
+							ms.style.display = "";
+							try { ms.removeAttribute("aria-hidden"); } catch (eMS) {}
+						}
 						var mp = document.getElementById("memberPassword");
-						if (mp && mp.focus) { mp.focus(); }
+						memberPwFilled = !!(mp && mp.value);
+						if (!memberPwFilled && mp && mp.focus) { mp.focus(); }
+						else {
+							var ml = document.querySelector(".memlogin");
+							if (ml && ml.focus) { ml.focus(); }
+						}
 					} catch (e) { }
-					$.toast({ title: 'Member login', content: 'This is a member account — enter your password and tap Login', type: 'info', delay: 5000 });
+					$.toast({
+						title: 'Member login',
+						content: memberPwFilled ? 'Account filled — tap Login to continue' : 'This is a member account — enter your password and tap Login',
+						type: 'info',
+						delay: 5000
+					});
 					return false;
 				}
 			} catch (e) { }
@@ -396,8 +417,9 @@
 			}
 
 						function doLoginMember() {
-				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; }
+				if (typeof routerIsOffline === "function" && routerIsOffline()) { return false; }
 				try { document.login.action = window.loginAction || "/portal/done"; } catch (e) {}
+				try { if (typeof removePausedFlag === "function") { removePausedFlag(); } } catch (ePR) { }
 
 			window.__voucherTouched = true;
 			try { if (typeof cancelAutoLogin === "function") { cancelAutoLogin(); } } catch (e) { }

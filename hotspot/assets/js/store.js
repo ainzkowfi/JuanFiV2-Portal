@@ -262,6 +262,57 @@ function pushMemberHistory(name, pw) {
 	recordHistoryEntry({ v: name, t: Date.now(), m: m, member: 1, pw: pw });
 }
 
+// Cache the last successful member login for the member form so it can be
+// prefilled on a later login page (including after a pause or a new tab),
+// independently of the optional password storage in login history.
+function memberFormCacheKey() { return scopedKey('memberForm'); }
+
+function getCachedMemberForm() {
+	try {
+		var cur = venueScopeSuffix();
+		var keys = [memberFormCacheKey()];
+		if (cur !== 'ERROR_SITE_ID') { keys.push('memberForm_ERROR_SITE_ID'); }
+		for (var i = 0; i < keys.length; i++) {
+			var raw = getStorageValue(keys[i]);
+			if (!raw) { continue; }
+			var o = null;
+			try { o = JSON.parse(raw); } catch (eP) { continue; }
+			if (!o || typeof o !== 'object') { continue; }
+			var site = String(o.site || '');
+			if (site !== cur && site !== 'ERROR_SITE_ID') { continue; }
+			var u = String(o.u || '').trim();
+			if (!u) { continue; }
+			var t = parseInt(o.t, 10);
+			if (!isFinite(t) || t <= 0 || (Date.now() - t) > VOUCH_HISTORY_TTL_MS) { continue; }
+			return { u: u, p: String(o.p || '') };
+		}
+		return null;
+	} catch (e) { return null; }
+}
+
+function cacheMemberForm(name, pw) {
+	try {
+		var u = String(name || '').trim();
+		if (!u) { return false; }
+		var p = (pw == null) ? '' : String(pw);
+		if (!p) {
+			var old = getCachedMemberForm();
+			if (old && old.u.toLowerCase() === u.toLowerCase()) { p = old.p; }
+		}
+		var cur = venueScopeSuffix();
+		setStorageValue(memberFormCacheKey(), JSON.stringify({ u: u, p: p, t: Date.now(), site: cur }));
+		if (cur !== 'ERROR_SITE_ID') {
+			try { removeStorageValue('memberForm_ERROR_SITE_ID'); } catch (eF) {}
+		}
+		return true;
+	} catch (e) { return false; }
+}
+
+function clearCachedMemberForm() {
+	try { removeStorageValue(memberFormCacheKey()); } catch (e) {}
+	try { removeStorageValue('memberForm_ERROR_SITE_ID'); } catch (e2) {}
+}
+
 function useHistoryVoucher(vc) {
 	vc = String(vc || "");
 	if (!vc) { return; }
@@ -295,6 +346,12 @@ function useHistoryMember(entry) {
 		return;
 	}
 	var pw = (entry && entry.pw) ? String(entry.pw) : "";
+	if (!pw) {
+		try {
+			var mc = getCachedMemberForm();
+			if (mc && mc.u && mc.p && String(mc.u).trim().toLowerCase() === name.toLowerCase()) { pw = String(mc.p); }
+		} catch (eMC) {}
+	}
 	try {
 		var body = document.getElementById('memberSectionBody');
 		if (body) { body.style.display = "block"; }

@@ -212,6 +212,7 @@ function render(state) {
 			var mpw = "";
 			try { mpw = memberLoginPw(); } catch (e) {}
 			pushMemberHistory(window.__memberName, mpw);
+			try { if (typeof cacheMemberForm === "function") { cacheMemberForm(window.__memberName, mpw); } } catch (eMF) {}
 			// Keep __jfMemberPw: the member password is needed to resume
 			// the account after a pause (prefill of the member form on
 			// the login screen), so it must not be scrubbed here.
@@ -221,6 +222,7 @@ function render(state) {
 
 	try { if (state == "status") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
+		try { if (typeof prefillCachedMemberForm === "function") { prefillCachedMemberForm(false); } } catch (ePM) {}
 		return;
 	}
 	if (state == "paused") { paintPausedView(); return; }

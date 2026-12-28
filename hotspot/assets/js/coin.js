@@ -104,7 +104,7 @@ function cancelCoinForfeit() {
 }
 
 function insertBtnAction() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return false; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return false; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { insertBtnActionNow(); } catch (e) {} });
 		return false;
@@ -574,7 +574,7 @@ function notifyConvertFail(errorCode) {
 }
 
 function convertVoucherAction() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { convertVoucherActionNow(); } catch (e) {} });
 		return;

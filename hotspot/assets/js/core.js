@@ -386,7 +386,7 @@ function isMemberUser(name) {
 // pause marker for them).
 function memberPausePending() {
 	try {
-		var pc = String(getSessionValue("__jfPauseCode") || "").trim();
+		var pc = String(getSessionValue("__jfPauseCode") || getPausedCode() || "").trim();
 		return !!(pc && isMemberUser(pc));
 	} catch (e) {}
 	return false;
@@ -403,14 +403,27 @@ function prefillVoucherBox(v) {
 }
 
 // Pre-fill the member login form from a remembered member username, using
-// the stored password (sessionStorage) or the history entry (if the user
-// opted to remember it).
+// the stored password (sessionStorage), the cached last member form, or the
+// history entry (if the user opted to remember it).
 function prefillMemberFormFromName(name) {
 	try {
 		var n = String(name || "").trim();
 		if (!n) { return; }
 		var pw = "";
-		try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		// The sessionStorage password belongs to the last member login; only
+		// use it when the form is for that same account. Otherwise it could
+		// submit one member's password to another member's username.
+		var loginName = "";
+		try { loginName = String(memberLoginName() || "").trim(); } catch (e0) {}
+		if (loginName && loginName.toLowerCase() === n.toLowerCase()) {
+			try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		}
+		if (!pw) {
+			try {
+				var mc = (typeof getCachedMemberForm === "function") ? getCachedMemberForm() : null;
+				if (mc && mc.u && mc.p && String(mc.u).trim().toLowerCase() === n.toLowerCase()) { pw = String(mc.p); }
+			} catch (eMC) {}
+		}
 		if (!pw) {
 			try {
 				var h = getVoucherHistory();
@@ -428,6 +441,30 @@ function prefillMemberFormFromName(name) {
 		var mp = document.getElementById("memberPassword");
 		if (mp) { mp.value = pw; }
 	} catch (e) { }
+}
+
+// Fill the member form from the last successful member login cached in
+// localStorage. Keeps the section collapsed unless asked to open it.
+function prefillCachedMemberForm(openSection) {
+	try {
+		if (typeof showMemberSection !== "undefined" && !showMemberSection) { return false; }
+		var mc = (typeof getCachedMemberForm === "function") ? getCachedMemberForm() : null;
+		if (!mc || !mc.u) { return false; }
+		var mu = document.getElementById("memberUsername");
+		var mp = document.getElementById("memberPassword");
+		if (!mu || !mp) { return false; }
+		var curU = String(mu.value || "").trim();
+		if (curU && curU.toLowerCase() !== String(mc.u).trim().toLowerCase()) { return false; }
+		if (!curU) { mu.value = mc.u; }
+		if (!mp.value && mc.p) { mp.value = String(mc.p); }
+		if (openSection) {
+			var body = document.getElementById("memberSectionBody");
+			if (body) { body.style.display = "block"; }
+			var head = document.getElementById("memberSectionBodyHead");
+			if (head) { head.setAttribute("aria-expanded", "true"); }
+		}
+		return true;
+	} catch (e) { return false; }
 }
 
 // A paused member account (its username recorded as the pause code):
@@ -814,7 +851,20 @@ function detectState() {
 function resumeSession() {
 	var d = $.Deferred();
 	if (typeof STATE !== 'undefined' && STATE != "login") { d.resolve(); return d.promise(); }
-	if (window.__pauseProbeUnknown) { d.resolve(); return d.promise(); }
+	if (window.__pauseProbeUnknown) {
+		// The MAC pause probe could not reach the router, but a member pause
+		// is recorded locally in sessionStorage by pauseNow(). Resume it
+		// (prefill only, no auto-login) before bailing out. Voucher auto-login
+		// still stays off when the probe is unknown.
+		try {
+			if (memberPausePending()) {
+				var pendingMember = String(getSessionValue("__jfPauseCode") || getPausedCode() || "").trim();
+				if (pendingMember) { resumeMemberFromPauseCode(pendingMember); }
+			}
+		} catch (eUP) {}
+		d.resolve();
+		return d.promise();
+	}
 
 	var eh = String(loginError == null ? "" : loginError).toLowerCase();
 	try {
@@ -895,10 +945,12 @@ function resumeSession() {
 					var mu = document.getElementById("memberUsername");
 					if (mu) { mu.value = memberAttempt; }
 					var mpw = document.getElementById("memberPassword");
+					if (mpw) { mpw.value = ""; }
 					if (mpw && mpw.focus) { mpw.focus(); }
 				} catch (eMR) {}
 
 				try { sessionStorage.removeItem("__jfMemberPw"); } catch (eMR2) {}
+				try { if (typeof clearCachedMemberForm === "function") { clearCachedMemberForm(); } } catch (eMR3) {}
 				d.resolve();
 				return d.promise();
 			}
@@ -941,6 +993,12 @@ function resumeSession() {
 			window.__pauseExpired = false;
 			var dead = "";
 			try { dead = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+			if (!dead) {
+				try {
+					var deadLocal = getPausedCode();
+					if (deadLocal && typeof isMemberUser === "function" && isMemberUser(deadLocal)) { dead = deadLocal; }
+				} catch (eDL) {}
+			}
 			if (!dead) { try { dead = getActiveVoucher() || voucher || ""; } catch (e) {} }
 			removePausedFlag();
 			try { removeActiveVoucher(); } catch (e) {}
@@ -971,6 +1029,12 @@ function resumeSession() {
 	if (getPausedFlag() == "1" || pauseHeld) {
 		var pv = "";
 		try { pv = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+		if (!pv) {
+			try {
+				var gp = getPausedCode();
+				if (gp && typeof isMemberUser === "function" && isMemberUser(gp)) { pv = gp; }
+			} catch (eGP) {}
+		}
 		if (!pv) { try { pv = getActiveVoucher() || ""; } catch (e) {} }
 		if (pv) {
 			if (typeof isMemberUser === "function" && isMemberUser(pv)) {
@@ -1120,7 +1184,7 @@ function newLogin() {
 }
 
 function resumePaused() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { resumePausedNow(); } catch (e) {} });
 		return;
@@ -1149,7 +1213,7 @@ function resumePausedNow() {
 }
 
 function pause() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { pauseNow(); } catch (e) {} });
 		return;
@@ -1210,8 +1274,8 @@ function pauseNow() {
 		// in failPause's misleading "session still active" toast. For a
 		// member the logout itself is the pause; just go to login.
 		// Record the member username as the pause code so the login view
-		// still resumes the account (prefill the member form + re-login)
-		// instead of leaving the login screen empty.
+		// prefills the member form (username + password) and the member taps
+		// Login manually instead of leaving the login screen empty.
 		var mname = "";
 		try { mname = window.__memberName || memberLoginName() || ""; } catch (e) {}
 		if (!mname && vc && typeof isMemberUser === "function" && isMemberUser(vc)) { mname = vc; }

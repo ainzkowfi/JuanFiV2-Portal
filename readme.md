@@ -64,17 +64,20 @@ Commit the new tokens afterwards so the repo matches what the router serves.
 
 Before stamping, the script gates the file set: every portal script must pass
 `node --check` and every settings JSON must parse, or the deploy aborts. It
-also never uploads `data/`, `settings.local.json`, `settings.example.json` or
-`settings.schema.json`.
+also never uploads `data/`, `settings.example.json`, `settings.schema.json` or
+a legacy `settings.local.json`.
 
 ### Settings
 
 `settings.json` is the config the portal reads at boot (see `settings.example.json`
-for every key). There is no per-installation override file: an earlier
-`settings.local.json` lookup was dropped because that file does not exist in
-real deployments, so every boot paid a 404 round trip for it. To change
-per-installation values (vendo IPs, social links), edit `settings.json` on
-that router directly.
+for every key). Deploy uploads `hotspot/settings.json` to the router, so edit
+that file in the repo and deploy; editing `settings.json` on the router itself
+will be overwritten by the next deploy.
+
+There is no per-installation override file: an earlier `settings.local.json`
+lookup was dropped because that file does not exist in real deployments, so
+every boot paid a 404 round trip for it. Existing `settings.local.json` files
+are ignored and never uploaded; move any values into `hotspot/settings.json`.
 
 > ⚠️ Make sure your MikroTik user has full admin access for JuanFi e-loading to work properly.
 
@@ -200,7 +203,7 @@ changed in another tab, browser or access point, the page reloads into the
 current view. A failed RESUME now shows the login error (for example "In use")
 instead of hiding it behind the paused screen.
 
-The portal also fetches its own `/portal.html` from the router every few seconds. It checks that the answer is this portal, not a random page.
+The portal also checks the router every few seconds with `/ping.txt` (a tiny marker file) and falls back to fetching its own `/portal.html` when the marker is missing. It checks that the answer is this portal, not a random page.
 If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
 to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
 unlocks by itself when the router answers again.
@@ -214,10 +217,14 @@ sitting in the voucher field.
 Login history is one list for both: successful member logins are recorded as
 tagged entries (with a MEMBER badge) and tapping one fills the member form
 instead of the voucher box. Tapping a voucher code in the history fills the
-voucher box and submits it to log in. Member passwords are saved only when the
-customer ticks **Remember member passwords** in the history view (off by
-default; turning it off scrubs the saved ones), and they live on this device
-only, under the same 90-day prune as voucher codes.
+voucher box and submits it to log in. The last successful member login
+(username and password) is cached in the browser's local storage for 90 days
+so the member form prefills on the login page, including after a pause or
+closing the tab; the open tab also keeps it in `sessionStorage` for the pause
+handoff. Ticking **Remember member passwords** in the history view additionally
+saves passwords in the device login history, under the same 90-day prune as
+voucher codes (off by default; turning it off scrubs the saved history
+passwords).
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints

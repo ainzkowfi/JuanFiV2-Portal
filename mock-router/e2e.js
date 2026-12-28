@@ -314,6 +314,228 @@ async function main() {
     await page.eval("(function(){var r=document.querySelector('#vhistFull .vhist-row'); r.click(); return true;})()");
     check("tapping a history code logs in", await page.waitFor("location.pathname === '/status'", 12000));
 
+    // I. Audit regressions: unknown-probe member pause, mismatched prefill,
+    //    stale pause state, disabled member section and the pending probe.
+    // Reset the mock first so the previous logout's pause marker does not
+    // boot the page straight into the paused view.
+    await page.eval("fetch('/mock/reset',{method:'POST'}).then(function(){return true})");
+    await page.goto(BASE + "/login?audit=1");
+    await page.waitFor(appReady, 12000);
+
+    const unknownPause = await page.eval(`(function(){
+      sessionStorage.setItem("__jfMemberLogin", "juanmember");
+      sessionStorage.setItem("__jfMemberPw", "secret123");
+      sessionStorage.setItem("__jfPauseCode", "juanmember");
+      sessionStorage.setItem("__jfPauseHold", "1");
+      setPausedFlag();
+      setPausedCode("juanmember");
+      window.__pauseProbeUnknown = true;
+      var u = document.getElementById("memberUsername");
+      var p = document.getElementById("memberPassword");
+      u.value = "";
+      p.value = "";
+      resumeSession();
+      return {
+        user: u.value,
+        pw: p.value,
+        body: document.getElementById("memberSectionBody").style.display,
+        head: document.getElementById("memberSectionBodyHead").getAttribute("aria-expanded"),
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        pauseCode: sessionStorage.getItem("__jfPauseCode"),
+        pauseHold: sessionStorage.getItem("__jfPauseHold")
+      };
+    })()`);
+    eq("unknown pause probe prefills the paused member",
+      unknownPause.user + "/" + unknownPause.pw, "juanmember/secret123");
+    eq("unknown pause probe opens the member form", unknownPause.body, "block");
+    eq("unknown pause probe clears the pause state",
+      [unknownPause.paused, unknownPause.pauseCode, unknownPause.pauseHold].join("|"), "||");
+
+    const mismatch = await page.eval(`(function(){
+      window.__pauseProbeUnknown = false;
+      try { localStorage.removeItem(scopedKey("voucherHistory")); } catch (e) {}
+      sessionStorage.setItem("__jfMemberLogin", "alice");
+      sessionStorage.setItem("__jfMemberPw", "alicepw");
+      prefillMemberFormFromName("bob");
+      return {
+        user: document.getElementById("memberUsername").value,
+        pw: document.getElementById("memberPassword").value
+      };
+    })()`);
+    eq("member prefill never uses another account's password",
+      mismatch.user + "/" + mismatch.pw, "bob/");
+
+    const clearPause = await page.eval(`(function(){
+      setPausedFlag();
+      setPausedCode("juanmember");
+      sessionStorage.setItem("__jfPauseCode", "juanmember");
+      sessionStorage.setItem("__jfPauseHold", "1");
+      document.getElementById("memberUsername").value = "juanmember";
+      document.getElementById("memberPassword").value = "secret123";
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function () { return false; };
+      try { doLoginMember(); } finally { window.sendRouterLogin = orig; }
+      return {
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        pauseCode: sessionStorage.getItem("__jfPauseCode"),
+        pauseHold: sessionStorage.getItem("__jfPauseHold")
+      };
+    })()`);
+    eq("manual member login clears stale pause state",
+      [clearPause.paused, clearPause.pauseCode, clearPause.pauseHold].join("|"), "||");
+
+    const hiddenMember = await page.eval(`(function(){
+      window.__routerOnline = true;
+      showMemberSection = false;
+      var input = document.getElementById("voucherInput");
+      input.value = "juanmember";
+      var seen = "";
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function (u) { seen = u; return false; };
+      try { doLogin(); } finally {
+        window.sendRouterLogin = orig;
+        showMemberSection = true;
+      }
+      return { seen: seen };
+    })()`);
+    eq("a member-looking code submits as a voucher when member login is disabled",
+      hiddenMember.seen, "juanmember");
+
+    const memberRoute = await page.eval(`(function(){
+      window.__routerOnline = true;
+      sessionStorage.setItem("__jfMemberLogin", "juanmember");
+      sessionStorage.setItem("__jfMemberPw", "secret123");
+      document.getElementById("voucherInput").value = "juanmember";
+      var called = false;
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function () { called = true; return false; };
+      try { doLogin(); } finally { window.sendRouterLogin = orig; }
+      return {
+        called: called,
+        user: document.getElementById("memberUsername").value,
+        pw: document.getElementById("memberPassword").value,
+        body: document.getElementById("memberSectionBody").style.display
+      };
+    })()`);
+    eq("member-looking voucher input routes to the member form without submitting",
+      String(memberRoute.called), "false");
+    eq("member route prefills the matching saved password",
+      memberRoute.user + "/" + memberRoute.pw, "juanmember/secret123");
+    eq("member route opens the member form", memberRoute.body, "block");
+
+    const probeState = await page.eval(`(async function(){
+      var app = document.getElementById("app");
+      var b = document.createElement("button");
+      b.type = "button";
+      b.id = "auditProbeBtn";
+      b.textContent = "probe";
+      app.appendChild(b);
+      await new Promise(function (r) { setTimeout(r, 50); });
+      var lockedWhileUnknown = b.disabled || b.hasAttribute("data-router-offline-locked");
+      var hits = 0;
+      b.addEventListener("click", function () { hits++; });
+      window.__routerOnline = null;
+      var evNull = new MouseEvent("click", { bubbles: true, cancelable: true });
+      b.dispatchEvent(evNull);
+      var hitsNull = hits;
+      window.__routerOnline = false;
+      var evOffline = new MouseEvent("click", { bubbles: true, cancelable: true });
+      b.dispatchEvent(evOffline);
+      var hitsOffline = hits;
+      window.__routerOnline = true;
+      b.remove();
+      return {
+        lockedWhileUnknown: lockedWhileUnknown,
+        nullPrevented: evNull.defaultPrevented,
+        nullHits: hitsNull,
+        offlinePrevented: evOffline.defaultPrevented,
+        offlineHits: hitsOffline
+      };
+    })()`);
+    eq("controls stay usable while the first router probe is pending", probeState.lockedWhileUnknown, false);
+    eq("clicks pass through while the router state is unknown",
+      [probeState.nullPrevented, probeState.nullHits].join("|"), "false|1");
+    eq("proven-offline clicks are still blocked",
+      [probeState.offlinePrevented, probeState.offlineHits].join("|"), "true|1");
+
+    // J. The last successful member login is cached in the browser so the
+    //    member form prefills on later login pages, after a pause and in a
+    //    new tab, without requiring the history password checkbox.
+    await page.eval(`(function(){
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (k.indexOf("memberForm") === 0) { localStorage.removeItem(k); }
+        });
+      } catch (e) {}
+      try { sessionStorage.removeItem("__jfMemberLogin"); sessionStorage.removeItem("__jfMemberPw"); } catch (e) {}
+      window.__routerOnline = true;
+      window.chapId = "";
+      showMemberSection = true;
+      document.getElementById("memberUsername").value = "membercache";
+      document.getElementById("memberPassword").value = "cachepw123";
+      return true;
+    })()`);
+    ctl.loginPosts = 0;
+    await page.eval("(function(){ document.querySelector('.memlogin').click(); return true; })()");
+    check("member form login reaches the status page",
+      await page.waitFor("location.pathname === '/status'", 12000));
+    await page.waitFor(appReady, 12000);
+    await page.waitFor("typeof getCachedMemberForm === 'function' && getCachedMemberForm()", 8000);
+    const cachedForm = await page.eval(`(function(){
+      var c = getCachedMemberForm();
+      var raw = localStorage.getItem(scopedKey("memberForm"));
+      var hist = getVoucherHistory().filter(function (e) { return e.member && e.v === "membercache"; })[0] || null;
+      return {
+        creds: c ? (c.u + "/" + c.p) : "",
+        raw: !!raw,
+        histPw: hist ? hist.pw : "missing",
+        remember: rememberMemberPw()
+      };
+    })()`);
+    eq("member login caches the last successful credentials", cachedForm.creds, "membercache/cachepw123");
+    eq("the cached form is stored in localStorage", cachedForm.raw, true);
+    eq("cached form does not need the history password checkbox",
+      [String(cachedForm.remember), cachedForm.histPw].join("|"), "false|");
+
+    await page.eval("fetch('/mock/logout').then(function(){return true})");
+    await page.eval("(function(){ try { sessionStorage.clear(); } catch (e) {} return true; })()");
+    await page.goto(BASE + "/login?cacheform=1");
+    await page.waitFor(appReady, 12000);
+    const cachedPrefill = await page.eval(`(function(){
+      return {
+        u: document.getElementById("memberUsername").value,
+        p: document.getElementById("memberPassword").value
+      };
+    })()`);
+    eq("a new tab prefills the member form from the cached login",
+      cachedPrefill.u + "/" + cachedPrefill.p, "membercache/cachepw123");
+
+    // A member paused before the tab was closed resumes from the local pause
+    // marker and the cached form, still without auto-submitting.
+    await page.eval(`(function(){
+      try { sessionStorage.clear(); } catch (e) {}
+      setPausedFlag();
+      setPausedCode("membercache");
+      document.getElementById("memberUsername").value = "";
+      document.getElementById("memberPassword").value = "";
+      return true;
+    })()`);
+    await page.goto(BASE + "/login?pausedcache=1");
+    await page.waitFor(appReady, 12000);
+    await page.waitFor("document.getElementById('memberSectionBody').style.display === 'block'", 8000);
+    const pausedCache = await page.eval(`(function(){
+      return {
+        u: document.getElementById("memberUsername").value,
+        p: document.getElementById("memberPassword").value,
+        body: document.getElementById("memberSectionBody").style.display,
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        path: location.pathname
+      };
+    })()`);
+    eq("a paused member in a new tab is prefilled from the cached form",
+      [pausedCache.u, pausedCache.p, pausedCache.body, pausedCache.paused, pausedCache.path].join("|"),
+      "membercache|cachepw123|block||/login");
+
     cdp.close();
   } finally {
     try { browser.kill(); } catch (e) {}
