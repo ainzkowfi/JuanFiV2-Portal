@@ -217,12 +217,14 @@ sitting in the voucher field.
 Login history is one list for both: successful member logins are recorded as
 tagged entries (with a MEMBER badge) and tapping one fills the member form
 instead of the voucher box. Tapping a voucher code in the history fills the
-voucher box and submits it to log in. The current tab keeps the member's
-password in `sessionStorage` so pausing and returning to the login page can
-prefill the member form; it is removed when the tab closes. Ticking **Remember
-member passwords** in the history view additionally saves it in the device
-login history, under the same 90-day prune as voucher codes (off by default;
-turning it off scrubs the saved history passwords).
+voucher box and submits it to log in. The last successful member login
+(username and password) is cached in the browser's local storage for 90 days
+so the member form prefills on the login page, including after a pause or
+closing the tab; the open tab also keeps it in `sessionStorage` for the pause
+handoff. Ticking **Remember member passwords** in the history view additionally
+saves passwords in the device login history, under the same 90-day prune as
+voucher codes (off by default; turning it off scrubs the saved history
+passwords).
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints

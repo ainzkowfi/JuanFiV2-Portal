@@ -386,7 +386,7 @@ function isMemberUser(name) {
 // pause marker for them).
 function memberPausePending() {
 	try {
-		var pc = String(getSessionValue("__jfPauseCode") || "").trim();
+		var pc = String(getSessionValue("__jfPauseCode") || getPausedCode() || "").trim();
 		return !!(pc && isMemberUser(pc));
 	} catch (e) {}
 	return false;
@@ -403,8 +403,8 @@ function prefillVoucherBox(v) {
 }
 
 // Pre-fill the member login form from a remembered member username, using
-// the stored password (sessionStorage) or the history entry (if the user
-// opted to remember it).
+// the stored password (sessionStorage), the cached last member form, or the
+// history entry (if the user opted to remember it).
 function prefillMemberFormFromName(name) {
 	try {
 		var n = String(name || "").trim();
@@ -417,6 +417,12 @@ function prefillMemberFormFromName(name) {
 		try { loginName = String(memberLoginName() || "").trim(); } catch (e0) {}
 		if (loginName && loginName.toLowerCase() === n.toLowerCase()) {
 			try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		}
+		if (!pw) {
+			try {
+				var mc = (typeof getCachedMemberForm === "function") ? getCachedMemberForm() : null;
+				if (mc && mc.u && mc.p && String(mc.u).trim().toLowerCase() === n.toLowerCase()) { pw = String(mc.p); }
+			} catch (eMC) {}
 		}
 		if (!pw) {
 			try {
@@ -435,6 +441,30 @@ function prefillMemberFormFromName(name) {
 		var mp = document.getElementById("memberPassword");
 		if (mp) { mp.value = pw; }
 	} catch (e) { }
+}
+
+// Fill the member form from the last successful member login cached in
+// localStorage. Keeps the section collapsed unless asked to open it.
+function prefillCachedMemberForm(openSection) {
+	try {
+		if (typeof showMemberSection !== "undefined" && !showMemberSection) { return false; }
+		var mc = (typeof getCachedMemberForm === "function") ? getCachedMemberForm() : null;
+		if (!mc || !mc.u) { return false; }
+		var mu = document.getElementById("memberUsername");
+		var mp = document.getElementById("memberPassword");
+		if (!mu || !mp) { return false; }
+		var curU = String(mu.value || "").trim();
+		if (curU && curU.toLowerCase() !== String(mc.u).trim().toLowerCase()) { return false; }
+		if (!curU) { mu.value = mc.u; }
+		if (!mp.value && mc.p) { mp.value = String(mc.p); }
+		if (openSection) {
+			var body = document.getElementById("memberSectionBody");
+			if (body) { body.style.display = "block"; }
+			var head = document.getElementById("memberSectionBodyHead");
+			if (head) { head.setAttribute("aria-expanded", "true"); }
+		}
+		return true;
+	} catch (e) { return false; }
 }
 
 // A paused member account (its username recorded as the pause code):
@@ -828,7 +858,7 @@ function resumeSession() {
 		// still stays off when the probe is unknown.
 		try {
 			if (memberPausePending()) {
-				var pendingMember = String(getSessionValue("__jfPauseCode") || "").trim();
+				var pendingMember = String(getSessionValue("__jfPauseCode") || getPausedCode() || "").trim();
 				if (pendingMember) { resumeMemberFromPauseCode(pendingMember); }
 			}
 		} catch (eUP) {}
@@ -915,10 +945,12 @@ function resumeSession() {
 					var mu = document.getElementById("memberUsername");
 					if (mu) { mu.value = memberAttempt; }
 					var mpw = document.getElementById("memberPassword");
+					if (mpw) { mpw.value = ""; }
 					if (mpw && mpw.focus) { mpw.focus(); }
 				} catch (eMR) {}
 
 				try { sessionStorage.removeItem("__jfMemberPw"); } catch (eMR2) {}
+				try { if (typeof clearCachedMemberForm === "function") { clearCachedMemberForm(); } } catch (eMR3) {}
 				d.resolve();
 				return d.promise();
 			}
@@ -961,6 +993,12 @@ function resumeSession() {
 			window.__pauseExpired = false;
 			var dead = "";
 			try { dead = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+			if (!dead) {
+				try {
+					var deadLocal = getPausedCode();
+					if (deadLocal && typeof isMemberUser === "function" && isMemberUser(deadLocal)) { dead = deadLocal; }
+				} catch (eDL) {}
+			}
 			if (!dead) { try { dead = getActiveVoucher() || voucher || ""; } catch (e) {} }
 			removePausedFlag();
 			try { removeActiveVoucher(); } catch (e) {}
@@ -991,6 +1029,12 @@ function resumeSession() {
 	if (getPausedFlag() == "1" || pauseHeld) {
 		var pv = "";
 		try { pv = String(getSessionValue("__jfPauseCode") || ""); } catch (e) {}
+		if (!pv) {
+			try {
+				var gp = getPausedCode();
+				if (gp && typeof isMemberUser === "function" && isMemberUser(gp)) { pv = gp; }
+			} catch (eGP) {}
+		}
 		if (!pv) { try { pv = getActiveVoucher() || ""; } catch (e) {} }
 		if (pv) {
 			if (typeof isMemberUser === "function" && isMemberUser(pv)) {

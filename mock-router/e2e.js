@@ -458,6 +458,84 @@ async function main() {
     eq("proven-offline clicks are still blocked",
       [probeState.offlinePrevented, probeState.offlineHits].join("|"), "true|1");
 
+    // J. The last successful member login is cached in the browser so the
+    //    member form prefills on later login pages, after a pause and in a
+    //    new tab, without requiring the history password checkbox.
+    await page.eval(`(function(){
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (k.indexOf("memberForm") === 0) { localStorage.removeItem(k); }
+        });
+      } catch (e) {}
+      try { sessionStorage.removeItem("__jfMemberLogin"); sessionStorage.removeItem("__jfMemberPw"); } catch (e) {}
+      window.__routerOnline = true;
+      window.chapId = "";
+      showMemberSection = true;
+      document.getElementById("memberUsername").value = "membercache";
+      document.getElementById("memberPassword").value = "cachepw123";
+      return true;
+    })()`);
+    ctl.loginPosts = 0;
+    await page.eval("(function(){ document.querySelector('.memlogin').click(); return true; })()");
+    check("member form login reaches the status page",
+      await page.waitFor("location.pathname === '/status'", 12000));
+    await page.waitFor(appReady, 12000);
+    await page.waitFor("typeof getCachedMemberForm === 'function' && getCachedMemberForm()", 8000);
+    const cachedForm = await page.eval(`(function(){
+      var c = getCachedMemberForm();
+      var raw = localStorage.getItem(scopedKey("memberForm"));
+      var hist = getVoucherHistory().filter(function (e) { return e.member && e.v === "membercache"; })[0] || null;
+      return {
+        creds: c ? (c.u + "/" + c.p) : "",
+        raw: !!raw,
+        histPw: hist ? hist.pw : "missing",
+        remember: rememberMemberPw()
+      };
+    })()`);
+    eq("member login caches the last successful credentials", cachedForm.creds, "membercache/cachepw123");
+    eq("the cached form is stored in localStorage", cachedForm.raw, true);
+    eq("cached form does not need the history password checkbox",
+      [String(cachedForm.remember), cachedForm.histPw].join("|"), "false|");
+
+    await page.eval("fetch('/mock/logout').then(function(){return true})");
+    await page.eval("(function(){ try { sessionStorage.clear(); } catch (e) {} return true; })()");
+    await page.goto(BASE + "/login?cacheform=1");
+    await page.waitFor(appReady, 12000);
+    const cachedPrefill = await page.eval(`(function(){
+      return {
+        u: document.getElementById("memberUsername").value,
+        p: document.getElementById("memberPassword").value
+      };
+    })()`);
+    eq("a new tab prefills the member form from the cached login",
+      cachedPrefill.u + "/" + cachedPrefill.p, "membercache/cachepw123");
+
+    // A member paused before the tab was closed resumes from the local pause
+    // marker and the cached form, still without auto-submitting.
+    await page.eval(`(function(){
+      try { sessionStorage.clear(); } catch (e) {}
+      setPausedFlag();
+      setPausedCode("membercache");
+      document.getElementById("memberUsername").value = "";
+      document.getElementById("memberPassword").value = "";
+      return true;
+    })()`);
+    await page.goto(BASE + "/login?pausedcache=1");
+    await page.waitFor(appReady, 12000);
+    await page.waitFor("document.getElementById('memberSectionBody').style.display === 'block'", 8000);
+    const pausedCache = await page.eval(`(function(){
+      return {
+        u: document.getElementById("memberUsername").value,
+        p: document.getElementById("memberPassword").value,
+        body: document.getElementById("memberSectionBody").style.display,
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        path: location.pathname
+      };
+    })()`);
+    eq("a paused member in a new tab is prefilled from the cached form",
+      [pausedCache.u, pausedCache.p, pausedCache.body, pausedCache.paused, pausedCache.path].join("|"),
+      "membercache|cachepw123|block||/login");
+
     cdp.close();
   } finally {
     try { browser.kill(); } catch (e) {}
