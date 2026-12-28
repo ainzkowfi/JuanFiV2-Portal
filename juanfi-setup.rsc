@@ -11,7 +11,7 @@
 #   - walled-garden / ip-binding / input rules so the vendo stays reachable
 #     while nobody is logged in (edit VENDO below for another address)
 #   - the site-id file the portal reads from data/site-id.txt
-#   - a scheduler that keeps that file present (once at boot, then every 5m)
+#   - a scheduler that keeps that file present (at boot, then every 1h)
 #
 # OnLogin.txt and OnLogout.txt are NOT installed here. Paste them yourself into
 # the hotspot server profile (hsprof1) as on-login and on-logout.
@@ -152,7 +152,7 @@
     :local top [:pick [/ip firewall filter find where !dynamic] 0];
     :if ($top != $r) do={ /ip firewall filter move $r destination=$top };
     :put "      input rule: added";
-  } on-error={ :put "      input rule: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo input rule not added" }
+  } on-error={ :put "      input rule: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo input rule not added" };
 } else={ :put "      input rule: already there" };
 :if ($VENDOMAC != "") do={
   :do {
@@ -170,69 +170,79 @@
 :if ($siteOld = "") do={
   :if ([/file find name=$dataDir] = "") do={
     :do { /file print file=($dataDir . "/.keep") where name="dummyfile" } on-error={};
-    :local mkWait 3;
-    :while (($mkWait > 0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set mkWait ($mkWait - 1); :delay 1s };
+    :local mkWait 15;
+    :while (($mkWait > 0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set mkWait ($mkWait - 1); :delay 200ms };
     :do { /file remove ($dataDir . "/.keep") } on-error={};
   };
   :local sn "";
   :do { :set sn [/system routerboard get serial-number] } on-error={};
   :if ([:len $sn] < 4) do={ :set sn $PROF };
   :do { /file print file=$siteFile where name="dummyfile" } on-error={};
-  :local y 5;
-  :while (($y > 0) and ([/file find name=$siteFile] = "")) do={ :set y ($y - 1); :delay 1s };
+  :local y 25;
+  :while (($y > 0) and ([/file find name=$siteFile] = "")) do={ :set y ($y - 1); :delay 200ms };
   :do { /file set $siteFile contents=$sn } on-error={ :log warning "setup: site-id not written" };
 };
 
-# --- site-id keeper: a scheduler writes site-id.txt at boot and every 5m ---
+# --- site-id keeper: a scheduler writes site-id.txt at boot and every 1h ---
 # The portal reads /data/site-id.txt to scope its pause/login data to this
 # router. If the file is missing the portal blocks everything, so a small
-# script keeps it present: it runs once 3s after boot and again every 5m.
+# script keeps it present. It checks the known paths first and exits when the
+# file already has text, so the normal run does not scan hotspot profiles.
 :local siteScript "juanfi-site-id";
 :if ([:len [/system script find name=$siteScript]] > 0) do={ /system script remove [find name=$siteScript] };
 /system script add name=$siteScript policy=read,write,ftp,test source={
-  :local sn "";
-  :do { :set sn [/system routerboard get serial-number] } on-error={};
-  :if ([:len $sn] < 4) do={ :set sn "hsprof1" };
-  # use whichever folder really holds the portal, whatever the profile is called
-  :local hsDir "";
-  :foreach p in=[/ip hotspot profile find] do={
-    :do {
-      :local d [/ip hotspot profile get $p html-directory];
-      :if (($hsDir = "") and ([/file find name=($d . "/portal.html")] != "")) do={ :set hsDir $d };
-    } on-error={};
+  :local existing "";
+  :do { :set existing [/file get [find name="flash/hotspot/data/site-id.txt"] contents] } on-error={ :set existing "" };
+  :if ($existing = "") do={
+    :do { :set existing [/file get [find name="hotspot/data/site-id.txt"] contents] } on-error={ :set existing "" };
   };
-  :foreach c in={"flash/hotspot"; "hotspot"} do={
-    :if (($hsDir = "") and ([/file find name=($c . "/portal.html")] != "")) do={ :set hsDir $c };
-  };
-  :if ($hsDir = "") do={ :set hsDir "hotspot" };
-  :local dataDir ($hsDir . "/data");
-  :if ([/file find name=$dataDir] = "") do={
-    :do { /file print file=($dataDir . "/.keep") where name="dummyfile" } on-error={};
-    :local w 3;
-    :while (($w > 0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set w ($w - 1); :delay 1s };
-    :do { /file remove ($dataDir . "/.keep") } on-error={};
-  };
-  :local f ($dataDir . "/site-id.txt");
-  :if ([/file find name=$f] = "") do={
-    :do { /file print file=$f where name="dummyfile" } on-error={};
-    :local y 5;
-    :while (($y > 0) and ([/file find name=$f] = "")) do={ :set y ($y - 1); :delay 1s };
-  };
-  # write only when empty: spares the flash and keeps a custom id
-  :local cur "";
-  :do { :set cur [/file get [find name=$f] contents] } on-error={};
-  :if ($cur = "") do={
-    :do { /file set $f contents=$sn } on-error={ :log warning "site-id scheduler: write failed" };
+  :if ($existing = "") do={
+    :local sn "";
+    :do { :set sn [/system routerboard get serial-number] } on-error={};
+    :if ([:len $sn] < 4) do={ :set sn "hsprof1" };
+    # use whichever folder really holds the portal, whatever the profile is called
+    :local hsDir "";
+    :do { :set hsDir [/ip hotspot profile get [find name="hsprof1"] html-directory] } on-error={ :set hsDir "" };
+    :if (($hsDir = "") or ([/file find name=($hsDir . "/portal.html")] = "")) do={
+      :foreach c in={"flash/hotspot"; "hotspot"} do={
+        :if (($hsDir = "") and ([/file find name=($c . "/portal.html")] != "")) do={ :set hsDir $c };
+      };
+    };
+    :foreach p in=[/ip hotspot profile find] do={
+      :do {
+        :local d [/ip hotspot profile get $p html-directory];
+        :if (($hsDir = "") and ([/file find name=($d . "/portal.html")] != "")) do={ :set hsDir $d };
+      } on-error={};
+    };
+    :if ($hsDir = "") do={ :set hsDir "hotspot" };
+    :local dataDir ($hsDir . "/data");
+    :if ([/file find name=$dataDir] = "") do={
+      :do { /file print file=($dataDir . "/.keep") where name="dummyfile" } on-error={};
+      :local w 15;
+      :while (($w > 0) and ([/file find name=($dataDir . "/.keep")] = "")) do={ :set w ($w - 1); :delay 200ms };
+      :do { /file remove ($dataDir . "/.keep") } on-error={};
+    };
+    :local f ($dataDir . "/site-id.txt");
+    :if ([/file find name=$f] = "") do={
+      :do { /file print file=$f where name="dummyfile" } on-error={};
+      :local y 25;
+      :while (($y > 0) and ([/file find name=$f] = "")) do={ :set y ($y - 1); :delay 200ms };
+    };
+    # write only when empty: spares the flash and keeps a custom id
+    :local cur "";
+    :do { :set cur [/file get [find name=$f] contents] } on-error={};
+    :if ($cur = "") do={
+      :do { /file set $f contents=$sn } on-error={ :log warning "site-id scheduler: write failed" };
+    };
   };
 };
 :foreach s in={"juanfi-site-id-boot";"juanfi-site-id"} do={
   :if ([:len [/system scheduler find name=$s]] > 0) do={ /system scheduler remove [find name=$s] };
 };
-/system scheduler add name="juanfi-site-id-boot" start-time=startup interval=0s on-event="/system script run juanfi-site-id" policy=read,write,ftp,test;
-/system scheduler add name="juanfi-site-id" start-time=startup interval=5m on-event="/system script run juanfi-site-id" policy=read,write,ftp,test;
+/system scheduler add name="juanfi-site-id" start-time=startup interval=1h on-event="/system script run juanfi-site-id" policy=read,write,ftp,test;
 
 # --- done ---
 :do { :put ("      site-id: " . [/file get [find name=$siteFile] contents]) } on-error={ :put "      site-id: FAILED (missing)"; :set fails ($fails + 1) };
-:if ([:len [/system scheduler find name~"juanfi-site-id"]] = 2) do={ :put "      scheduler: OK" } else={ :put "      scheduler: FAILED"; :set fails ($fails + 1) };
+:if ([:len [/system scheduler find name~"juanfi-site-id"]] = 1) do={ :put "      scheduler: OK" } else={ :put "      scheduler: FAILED"; :set fails ($fails + 1) };
 :put ([/system clock get date] . " " . [/system clock get time]);
 :if ($fails = 0) do={ :put "=== DONE: all steps OK ===" } else={ :put ("=== DONE with " . $fails . " problem(s), see FAILED lines above ===") };

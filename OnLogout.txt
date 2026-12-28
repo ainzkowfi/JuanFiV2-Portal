@@ -1,7 +1,7 @@
 :if ($cause="session timeout") do={
   :local jfNow [/system clock get time];
-  :if ([:len [/system scheduler find name="$user"]]>0) do={
-    :do { /system scheduler set [find name="$user"] interval=5s start-date=[/system clock get date] start-time=($jfNow + 5s) } on-error={ :log warning ("On-Logout(" . $user . "): scheduler timeout set failed") };
+  :if ([:len [/system scheduler find name=$user]]>0) do={
+    :do { /system scheduler set [find name=$user] interval=5s start-date=[/system clock get date] start-time=($jfNow + 5s) } on-error={ :log warning ("On-Logout(" . $user . "): scheduler timeout set failed") };
   };
 }
 
@@ -16,25 +16,53 @@
   };
   :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
   :local jfUntil "none";
-  :if ([:len [/system scheduler find name=$user]]>0) do={
-    :do { :set jfUntil [/system scheduler get $user next-run] } on-error={};
+  :local jfReg [/system scheduler find name=$user];
+  :if ([:len $jfReg]>0) do={
+    :do { :set jfUntil [/system scheduler get $jfReg next-run] } on-error={};
+  };
+  :local jfMac "";
+  :local mac $"mac-address";
+  :for i from=0 to=([:len $mac] - 1) do={
+    :local chr [:pick $mac $i]
+    :if ($chr = ":") do={ :set $chr "" };
+    :set jfMac ($jfMac . $chr);
   };
   :local jfFound false;
-  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-    :local jfNm "";
-    :do { :set jfNm [/file get $jfId name] } on-error={};
-    :if ($jfNm != "") do={
-      :local jfOurs false;
+  :local jfMarker ($user . "#paused#" . $jfUntil);
+  :if ([:len $jfMac] > 0) do={
+    :local jfMF ($HSFilePath . "/data/" . $jfMac . ".txt");
+    :if ([:len [/file find name=$jfMF]]>0) do={
       :do {
-        :local jfC [/file get $jfId contents];
-        :if ([:find $jfC ($user . "#")]=0) do={ :set jfOurs true };
-      } on-error={};
-      :if ($jfOurs) do={
-        :do {
-          /file set $jfNm contents=($user . "#paused#" . $jfUntil);
+        :local jfMC [/file get $jfMF contents];
+        :if ([:find $jfMC ($user . "#")]=0) do={
+          :if ($jfMC != $jfMarker) do={
+            /file set $jfMF contents=$jfMarker;
+          };
           :set jfFound true;
-          :log info ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "] file=[" . $jfNm . "]");
-        } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed [" . $jfNm . "]") };
+          :log debug ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "] file=[" . $jfMF . "]");
+        };
+      } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed [" . $jfMF . "]") };
+    };
+  };
+  :if (!$jfFound) do={
+    :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
+      :local jfNm "";
+      :do { :set jfNm [/file get $jfId name] } on-error={};
+      :if ($jfNm != "") do={
+        :local jfOurs false;
+        :do {
+          :local jfC [/file get $jfId contents];
+          :if ([:find $jfC ($user . "#")]=0) do={ :set jfOurs true };
+        } on-error={};
+        :if ($jfOurs) do={
+          :do {
+            :if ($jfC != $jfMarker) do={
+              /file set $jfNm contents=$jfMarker;
+            };
+            :set jfFound true;
+            :log debug ("On-Logout(" . $user . "): paused until=[" . $jfUntil . "] file=[" . $jfNm . "]");
+          } on-error={ :log warning ("On-Logout(" . $user . "): pause marker failed [" . $jfNm . "]") };
+        };
       };
     };
   };
@@ -43,12 +71,16 @@
     :local jfPF ($HSFilePath . "/data/paused-" . $user . ".txt");
     :if ([:len [/file find name=$jfPF]]=0) do={
       :do { /file print file=$jfPF where name="dummyfile" } on-error={};
-      :local jfPW 10;
-      :while (($jfPW>0) and ([:len [/file find name=$jfPF]]=0)) do={ :set jfPW ($jfPW-1); :delay 1s };
+      :local jfPW 50;
+      :while (($jfPW>0) and ([:len [/file find name=$jfPF]]=0)) do={ :set jfPW ($jfPW-1); :delay 200ms };
     };
-    :do {
-      /file set $jfPF contents=($user . "#paused#" . $jfUntil);
-      :log info ("On-Logout(" . $user . "): pause index [" . $jfPF . "]");
-    } on-error={ :log warning ("On-Logout(" . $user . "): pause index failed [" . $jfPF . "]") };
+    :local jfPFOld "";
+    :do { :set jfPFOld [/file get $jfPF contents] } on-error={};
+    :if ($jfPFOld != $jfMarker) do={
+      :do {
+        /file set $jfPF contents=$jfMarker;
+        :log debug ("On-Logout(" . $user . "): pause index [" . $jfPF . "]");
+      } on-error={ :log warning ("On-Logout(" . $user . "): pause index failed [" . $jfPF . "]") };
+    };
   };
 }
