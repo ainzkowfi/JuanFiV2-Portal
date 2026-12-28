@@ -1142,6 +1142,7 @@ function resumeSession() {
 
 				if (fileVoucher == "" || validUntil == null || validUntil.getTime() < new Date().getTime()) {
 					removeActiveVoucher();
+					dropStaleValidityFor(voucher || fileVoucher);
 					d.resolve();
 					return;
 				}
@@ -1162,6 +1163,23 @@ function resumeSession() {
 	return d.promise();
 }
 
+function statusRecordIsOrphan(str, fv) {
+	try {
+		if (isMemberUser(fv)) { return true; }
+		var m = parsePauseMarker(str);
+		if (m) {
+			if (!m.noExpiry && (!m.validUntil || m.validUntil.getTime() < new Date().getTime())) { return true; }
+			return false;
+		}
+		var hash = String(str || "").lastIndexOf("#");
+		var raw = hash < 0 ? "" : String(str).slice(hash + 1).trim();
+		if (raw === "none") { return false; }
+		var t = hash < 0 ? null : parseValidity(raw);
+		if (t == null || t.getTime() < new Date().getTime()) { return true; }
+		return false;
+	} catch (e) { return false; }
+}
+
 function validateStatusVoucher() {
 	var d = $.Deferred();
 
@@ -1172,12 +1190,18 @@ function validateStatusVoucher() {
 			var str = String(data);
 
 			if (str.length > 300 || str.indexOf("<") >= 0) { d.resolve(); return; }
+			if (!str.trim()) { d.resolve(); return; }
 			var hash = str.lastIndexOf("#");
 			var fv = (hash < 0 ? str : str.slice(0, hash)).trim();
 			if (fv && fv !== voucher) {
 				removeVouchValue(fv, "remain");
 				removeVouchValue(fv, "tempValidity");
 				removeVouchValue(fv, "validity");
+			}
+			if (statusRecordIsOrphan(str, fv)) {
+				removeActiveVoucher();
+				dropStaleValidityFor(voucher || fv);
+				renderExpiration("-");
 			}
 		} catch (e) {}
 		d.resolve();
@@ -1196,6 +1220,20 @@ function showValidity() {
 				return;
 			}
 		var str = String(data);
+		if (!str.trim()) {
+			removeActiveVoucher();
+			dropStaleValidityFor(voucher);
+			renderExpiration("-");
+			d.resolve();
+			return;
+		}
+		if (isStaleDataRecord(str, voucher)) {
+			dropStaleValidityFor(voucher);
+			removeActiveVoucher();
+			renderExpiration("-");
+			d.resolve();
+			return;
+		}
 		var hash = str.lastIndexOf("#");
 		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
 		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
@@ -1216,7 +1254,12 @@ function showValidity() {
 
 		var ours = (!fileVoucher || !voucher || fileVoucher === voucher);
 		if (!ours || t.getTime() < new Date().getTime()) {
-			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { renderExpiration("No expiry"); d.resolve(); }
+			// The data file no longer belongs to this code. Drop the cached
+			// validity so it cannot paint a countdown that the router does not have.
+			dropStaleValidityFor(voucher);
+			removeActiveVoucher();
+			renderExpiration("-");
+			d.resolve();
 			return;
 		}
 
