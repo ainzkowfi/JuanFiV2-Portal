@@ -320,6 +320,15 @@ function startLiveSync() {
 	scheduleLiveSync(4000);
 }
 
+// Proven offline: the first probe has failed twice and the offline banner is
+// showing. While the first probe is still pending (null), user actions should
+// try instead of silently doing nothing.
+function routerIsOffline() {
+	return window.__routerOnline === false;
+}
+
+// Conservative check for background work (auto-login, live sync): stay quiet
+// until the router has been confirmed reachable.
 function routerIsBlocked() {
 	return window.__routerOnline !== true;
 }
@@ -438,7 +447,7 @@ function startRouterControlObserver() {
 	if (!app) { return; }
 	try {
 		window.__routerControlObserver = new MutationObserver(function (muts) {
-			if (window.__routerOnline === true) { return; }
+			if (window.__routerOnline !== false) { return; }
 			var relock = false;
 			for (var i = 0; i < muts.length; i++) {
 				var m = muts[i];
@@ -466,7 +475,7 @@ function startRouterControlObserver() {
 }
 
 function routerBlockInteraction(ev) {
-	if (!routerIsBlocked()) { return; }
+	if (!routerIsOffline()) { return; }
 	try {
 		if (ev.type === "keydown" || ev.type === "keypress") {
 			var k = ev.key, c = ev.keyCode;

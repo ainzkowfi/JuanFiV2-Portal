@@ -120,7 +120,7 @@ function gates() {
       console.error("syntax error: " + path.relative(ROOT, f) + "\n" + String(r.stderr || ""));
     }
   });
-  ["settings.json", "settings.local.json", "settings.example.json"].forEach(function (n) {
+  ["settings.json", "settings.example.json"].forEach(function (n) {
     const p = path.join(PORTAL, n);
     if (!fs.existsSync(p)) { return; }
     try {
@@ -151,8 +151,9 @@ if (dryRun) {
 // RouterOS' SSH server has no SFTP subsystem, so modern OpenSSH needs -O to
 // use the legacy scp protocol. Older clients reject the flag; retry without it.
 function upload(legacy) {
-  // Local-only files never go to the router: session data, the gitignored
-  // override, and the documentation copies of the settings shape.
+  // Local-only files never go to the router: session data, a legacy
+  // settings.local.json (the portal no longer reads it), and the
+  // documentation copies of the settings shape.
   const skip = ["data", "settings.local.json", "settings.example.json", "settings.schema.json"];
   const files = fs.readdirSync(PORTAL).filter(function (n) {
     return skip.indexOf(n) < 0;

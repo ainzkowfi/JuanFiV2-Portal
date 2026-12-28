@@ -410,7 +410,14 @@ function prefillMemberFormFromName(name) {
 		var n = String(name || "").trim();
 		if (!n) { return; }
 		var pw = "";
-		try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		// The sessionStorage password belongs to the last member login; only
+		// use it when the form is for that same account. Otherwise it could
+		// submit one member's password to another member's username.
+		var loginName = "";
+		try { loginName = String(memberLoginName() || "").trim(); } catch (e0) {}
+		if (loginName && loginName.toLowerCase() === n.toLowerCase()) {
+			try { pw = String(memberLoginPw() || ""); } catch (e) {}
+		}
 		if (!pw) {
 			try {
 				var h = getVoucherHistory();
@@ -814,7 +821,20 @@ function detectState() {
 function resumeSession() {
 	var d = $.Deferred();
 	if (typeof STATE !== 'undefined' && STATE != "login") { d.resolve(); return d.promise(); }
-	if (window.__pauseProbeUnknown) { d.resolve(); return d.promise(); }
+	if (window.__pauseProbeUnknown) {
+		// The MAC pause probe could not reach the router, but a member pause
+		// is recorded locally in sessionStorage by pauseNow(). Resume it
+		// (prefill only, no auto-login) before bailing out. Voucher auto-login
+		// still stays off when the probe is unknown.
+		try {
+			if (memberPausePending()) {
+				var pendingMember = String(getSessionValue("__jfPauseCode") || "").trim();
+				if (pendingMember) { resumeMemberFromPauseCode(pendingMember); }
+			}
+		} catch (eUP) {}
+		d.resolve();
+		return d.promise();
+	}
 
 	var eh = String(loginError == null ? "" : loginError).toLowerCase();
 	try {
@@ -1120,7 +1140,7 @@ function newLogin() {
 }
 
 function resumePaused() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { resumePausedNow(); } catch (e) {} });
 		return;
@@ -1149,7 +1169,7 @@ function resumePausedNow() {
 }
 
 function pause() {
-	try { if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; } } catch (eR) {}
+	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
 	if (typeof routerSiteGuard === "function") {
 		routerSiteGuard(function () { try { pauseNow(); } catch (e) {} });
 		return;
@@ -1210,8 +1230,8 @@ function pauseNow() {
 		// in failPause's misleading "session still active" toast. For a
 		// member the logout itself is the pause; just go to login.
 		// Record the member username as the pause code so the login view
-		// still resumes the account (prefill the member form + re-login)
-		// instead of leaving the login screen empty.
+		// prefills the member form (username + password) and the member taps
+		// Login manually instead of leaving the login screen empty.
 		var mname = "";
 		try { mname = window.__memberName || memberLoginName() || ""; } catch (e) {}
 		if (!mname && vc && typeof isMemberUser === "function" && isMemberUser(vc)) { mname = vc; }

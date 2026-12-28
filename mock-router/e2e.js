@@ -314,6 +314,150 @@ async function main() {
     await page.eval("(function(){var r=document.querySelector('#vhistFull .vhist-row'); r.click(); return true;})()");
     check("tapping a history code logs in", await page.waitFor("location.pathname === '/status'", 12000));
 
+    // I. Audit regressions: unknown-probe member pause, mismatched prefill,
+    //    stale pause state, disabled member section and the pending probe.
+    // Reset the mock first so the previous logout's pause marker does not
+    // boot the page straight into the paused view.
+    await page.eval("fetch('/mock/reset',{method:'POST'}).then(function(){return true})");
+    await page.goto(BASE + "/login?audit=1");
+    await page.waitFor(appReady, 12000);
+
+    const unknownPause = await page.eval(`(function(){
+      sessionStorage.setItem("__jfMemberLogin", "juanmember");
+      sessionStorage.setItem("__jfMemberPw", "secret123");
+      sessionStorage.setItem("__jfPauseCode", "juanmember");
+      sessionStorage.setItem("__jfPauseHold", "1");
+      setPausedFlag();
+      setPausedCode("juanmember");
+      window.__pauseProbeUnknown = true;
+      var u = document.getElementById("memberUsername");
+      var p = document.getElementById("memberPassword");
+      u.value = "";
+      p.value = "";
+      resumeSession();
+      return {
+        user: u.value,
+        pw: p.value,
+        body: document.getElementById("memberSectionBody").style.display,
+        head: document.getElementById("memberSectionBodyHead").getAttribute("aria-expanded"),
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        pauseCode: sessionStorage.getItem("__jfPauseCode"),
+        pauseHold: sessionStorage.getItem("__jfPauseHold")
+      };
+    })()`);
+    eq("unknown pause probe prefills the paused member",
+      unknownPause.user + "/" + unknownPause.pw, "juanmember/secret123");
+    eq("unknown pause probe opens the member form", unknownPause.body, "block");
+    eq("unknown pause probe clears the pause state",
+      [unknownPause.paused, unknownPause.pauseCode, unknownPause.pauseHold].join("|"), "||");
+
+    const mismatch = await page.eval(`(function(){
+      window.__pauseProbeUnknown = false;
+      try { localStorage.removeItem(scopedKey("voucherHistory")); } catch (e) {}
+      sessionStorage.setItem("__jfMemberLogin", "alice");
+      sessionStorage.setItem("__jfMemberPw", "alicepw");
+      prefillMemberFormFromName("bob");
+      return {
+        user: document.getElementById("memberUsername").value,
+        pw: document.getElementById("memberPassword").value
+      };
+    })()`);
+    eq("member prefill never uses another account's password",
+      mismatch.user + "/" + mismatch.pw, "bob/");
+
+    const clearPause = await page.eval(`(function(){
+      setPausedFlag();
+      setPausedCode("juanmember");
+      sessionStorage.setItem("__jfPauseCode", "juanmember");
+      sessionStorage.setItem("__jfPauseHold", "1");
+      document.getElementById("memberUsername").value = "juanmember";
+      document.getElementById("memberPassword").value = "secret123";
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function () { return false; };
+      try { doLoginMember(); } finally { window.sendRouterLogin = orig; }
+      return {
+        paused: localStorage.getItem(scopedKey("isPaused")),
+        pauseCode: sessionStorage.getItem("__jfPauseCode"),
+        pauseHold: sessionStorage.getItem("__jfPauseHold")
+      };
+    })()`);
+    eq("manual member login clears stale pause state",
+      [clearPause.paused, clearPause.pauseCode, clearPause.pauseHold].join("|"), "||");
+
+    const hiddenMember = await page.eval(`(function(){
+      window.__routerOnline = true;
+      showMemberSection = false;
+      var input = document.getElementById("voucherInput");
+      input.value = "juanmember";
+      var seen = "";
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function (u) { seen = u; return false; };
+      try { doLogin(); } finally {
+        window.sendRouterLogin = orig;
+        showMemberSection = true;
+      }
+      return { seen: seen };
+    })()`);
+    eq("a member-looking code submits as a voucher when member login is disabled",
+      hiddenMember.seen, "juanmember");
+
+    const memberRoute = await page.eval(`(function(){
+      window.__routerOnline = true;
+      sessionStorage.setItem("__jfMemberLogin", "juanmember");
+      sessionStorage.setItem("__jfMemberPw", "secret123");
+      document.getElementById("voucherInput").value = "juanmember";
+      var called = false;
+      var orig = window.sendRouterLogin;
+      window.sendRouterLogin = function () { called = true; return false; };
+      try { doLogin(); } finally { window.sendRouterLogin = orig; }
+      return {
+        called: called,
+        user: document.getElementById("memberUsername").value,
+        pw: document.getElementById("memberPassword").value,
+        body: document.getElementById("memberSectionBody").style.display
+      };
+    })()`);
+    eq("member-looking voucher input routes to the member form without submitting",
+      String(memberRoute.called), "false");
+    eq("member route prefills the matching saved password",
+      memberRoute.user + "/" + memberRoute.pw, "juanmember/secret123");
+    eq("member route opens the member form", memberRoute.body, "block");
+
+    const probeState = await page.eval(`(async function(){
+      var app = document.getElementById("app");
+      var b = document.createElement("button");
+      b.type = "button";
+      b.id = "auditProbeBtn";
+      b.textContent = "probe";
+      app.appendChild(b);
+      await new Promise(function (r) { setTimeout(r, 50); });
+      var lockedWhileUnknown = b.disabled || b.hasAttribute("data-router-offline-locked");
+      var hits = 0;
+      b.addEventListener("click", function () { hits++; });
+      window.__routerOnline = null;
+      var evNull = new MouseEvent("click", { bubbles: true, cancelable: true });
+      b.dispatchEvent(evNull);
+      var hitsNull = hits;
+      window.__routerOnline = false;
+      var evOffline = new MouseEvent("click", { bubbles: true, cancelable: true });
+      b.dispatchEvent(evOffline);
+      var hitsOffline = hits;
+      window.__routerOnline = true;
+      b.remove();
+      return {
+        lockedWhileUnknown: lockedWhileUnknown,
+        nullPrevented: evNull.defaultPrevented,
+        nullHits: hitsNull,
+        offlinePrevented: evOffline.defaultPrevented,
+        offlineHits: hitsOffline
+      };
+    })()`);
+    eq("controls stay usable while the first router probe is pending", probeState.lockedWhileUnknown, false);
+    eq("clicks pass through while the router state is unknown",
+      [probeState.nullPrevented, probeState.nullHits].join("|"), "false|1");
+    eq("proven-offline clicks are still blocked",
+      [probeState.offlinePrevented, probeState.offlineHits].join("|"), "true|1");
+
     cdp.close();
   } finally {
     try { browser.kill(); } catch (e) {}
