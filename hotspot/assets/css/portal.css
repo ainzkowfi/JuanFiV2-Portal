@@ -1151,6 +1151,11 @@ hr.foot-hr {
     border-right: none;
     margin: 0 !important;
 }
+/* Hide the datalist drop-down arrow (black triangle) inside the voucher box. */
+#voucherInput::-webkit-calendar-picker-indicator {
+    display: none !important;
+    -webkit-appearance: none;
+}
 .voucher-pill button {
     flex: none;
     border-radius: 0 10px 10px 0 !important;
