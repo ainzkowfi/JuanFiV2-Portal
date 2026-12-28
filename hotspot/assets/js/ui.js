@@ -220,7 +220,7 @@ function render(state) {
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
 
-	try { if (state == "status") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); clearSubmittedVoucher(); } } catch (e) {}
+	try { if (state == "status") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); removeSessionValue("__jfPurchaseLogin"); removeSessionValue("__jfPurchaseRetry"); removeSessionValue("__jfPurchaseCode"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
 		try { if (typeof prefillCachedMemberForm === "function") { prefillCachedMemberForm(false); } } catch (ePM) {}
 		return;

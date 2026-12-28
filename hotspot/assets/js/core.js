@@ -902,7 +902,10 @@ function resumeSession() {
 			|| em.indexOf("on another device") !== -1
 			|| em.indexOf("user limit") !== -1
 			|| em.indexOf("login limit") !== -1
-			|| em.indexOf("device limit") !== -1);
+			|| em.indexOf("device limit") !== -1
+			|| em.indexOf("still being checked") !== -1
+			|| em.indexOf("sessions are allowed") !== -1
+			|| em.indexOf("session limit reached") !== -1);
 		if (inUse) {
 
 			try { $('#voucherInput').val(voucher); } catch (e) {}
@@ -931,7 +934,7 @@ function resumeSession() {
 			try { removePausedFlag(); } catch (e) {}
 
 			$.toast({ title: 'Expired', content: (spentVoucher ? ("Your " + spentVoucher + " time has all been used") : "This code has used up all its time"), type: 'error', delay: 5000 });
-		} else if (em.indexOf("invalid username or password") !== -1 || em.indexOf("invalid-username") !== -1 || em.indexOf("wrong password") !== -1) {
+		} else if (em.indexOf("invalid username or password") !== -1 || em.indexOf("invalid-username") !== -1 || em.indexOf("wrong password") !== -1 || em.indexOf("not recognized") !== -1) {
 
 			var memberAttempt = "";
 			try { memberAttempt = memberLoginName(); } catch (eMA) {}
@@ -955,12 +958,70 @@ function resumeSession() {
 				return d.promise();
 			}
 
+			if (!voucher) { try { var __sub = getSubmittedVoucher(); if (__sub) { voucher = __sub; } } catch (eSV) {} }
+			// A fresh purchase keeps its own code in __jfPurchaseCode; use it as
+			// the fallback when the submitted voucher was lost on reload.
+			try {
+				if (!voucher) {
+					var __pc0 = String(getSessionValue("__jfPurchaseCode") || "").trim();
+					if (__pc0) { voucher = __pc0; }
+				}
+			} catch (ePCF) {}
+			var purchaseLogin = false;
+			try { purchaseLogin = (getSessionValue("__jfPurchaseLogin") == "1"); } catch (ePL) {}
+			var purchaseCode = "";
+			try { purchaseCode = String(getSessionValue("__jfPurchaseCode") || "").trim(); } catch (ePC0) {}
+			// Only treat this as a fresh purchase when the code being tried is
+			// the one that was just bought. A different (truly invalid) code
+			// must fall through to the normal "Invalid voucher" message.
+			if (purchaseLogin && (purchaseCode === "" || String(voucher || "").trim() === purchaseCode)) {
+				if (purchaseCode && !voucher) { voucher = purchaseCode; }
+				// A fresh code from INSERT COIN may not be usable on the first
+				// login right after purchase. Retry it twice before giving up.
+				var purchaseRetry = 0;
+				try { purchaseRetry = parseInt(getSessionValue("__jfPurchaseRetry") || "0", 10); } catch (ePR) {}
+				if (!isFinite(purchaseRetry) || purchaseRetry < 0) { purchaseRetry = 0; }
+				if (purchaseRetry < 2) {
+					try { setSessionValue("__jfPurchaseRetry", String(purchaseRetry + 1)); } catch (ePR2) {}
+					try { prefillVoucherBox(voucher); } catch (ePB) {}
+					$.toast({ title: 'Verifying code', content: "Trying your new code again…", type: 'info', delay: 5000 });
+					var retryPurchaseLogin = function () {
+						try {
+							// The user may have typed a different code, or the router may
+							// be offline now. In that case, stop this purchase retry.
+							var nowCode = String($('#voucherInput').val() || voucher || getSubmittedVoucher() || "").trim();
+							if (purchaseCode && nowCode && nowCode !== purchaseCode) { return; }
+							if (typeof routerIsOffline === "function" && routerIsOffline()) {
+								try { $.toast({ title: 'Code not ready', content: "The code was created, but the router is not ready yet. Tap CONNECT to try again", type: 'error', delay: 8000 }); } catch (eT2) {}
+								return;
+							}
+						} catch (eG) {}
+						try { clearAutoLoginTried(); } catch (eC) {}
+						var __retryCode = String(voucher || purchaseCode || "").trim();
+						if (__retryCode) {
+							try { voucher = __retryCode; } catch (e) {}
+							try { window.voucher = __retryCode; window.currentVoucher = __retryCode; } catch (eW) {}
+						}
+						try { $('#voucherInput').val(__retryCode); } catch (e) {}
+						try { doLogin(); } catch (e2) { try { newLogin(); } catch (e3) {} }
+					};
+					try { if (window.__jfPurchaseRetryTimer) { clearTimeout(window.__jfPurchaseRetryTimer); } } catch (e) {}
+					window.__jfPurchaseRetryTimer = setTimeout(retryPurchaseLogin, 5000);
+					d.resolve();
+					return d.promise();
+				}
+				try { prefillVoucherBox(voucher); } catch (ePB2) {}
+				try { $.toast({ title: 'Code not ready', content: "The code was created, but the router is not ready yet. Tap CONNECT to try again", type: 'error', delay: 8000 }); } catch (eT) {}
+				d.resolve();
+				return d.promise();
+			}
+
 			removeActiveVoucher();
 			voucher = "";
 			try { removePausedFlag(); } catch (e) {}
 
 			$.toast({ title: 'Invalid voucher', content: "That code is not valid, please check it and try again", type: 'error', delay: 6000 });
-		} else if (em.indexOf("this mac address is not yours") !== -1 || em.indexOf("not allowed to log in from this mac") !== -1) {
+		} else if (em.indexOf("this mac address is not yours") !== -1 || em.indexOf("not allowed to log in from this mac") !== -1 || em.indexOf("not valid on this device") !== -1 || em.indexOf("is not registered") !== -1) {
 
 			removeActiveVoucher();
 			voucher = "";
@@ -1091,6 +1152,7 @@ function resumeSession() {
 			}
 				try { markAutoLoginTried(); } catch (e) {}
 
+				try { if (getSessionValue("__jfPurchaseLogin") == "1" && autoLoginAllowed()) { removeSessionValue("__jfPurchaseLogin"); removeSessionValue("__jfPurchaseRetry"); removeSessionValue("__jfPurchaseCode"); } } catch (ePA) {}
 				if (autoLoginAllowed()) { queueAutoLogin(function () { $("#connectBtn").click(); }); }
 			})
 			.always(function () { d.resolve(); });

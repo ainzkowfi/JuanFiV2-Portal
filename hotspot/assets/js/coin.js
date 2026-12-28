@@ -371,8 +371,18 @@ function autoLoginAfterUseVoucher() {
 
 	window.__internalNav = true;
 
-	setTimeout(function () { window.__internalNav = false; }, 4000);
-	if ($("#saveVoucherButton").attr('data-save-type') == "extend") {
+	setTimeout(function () { window.__internalNav = false; }, 15000);
+	var __extend = ($("#saveVoucherButton").attr('data-save-type') == "extend");
+	if (!__extend) {
+		try { setSessionValue("__jfPurchaseLogin", "1"); } catch (e) {}
+		try { setSessionValue("__jfPurchaseCode", String(voucher || "").trim()); } catch (e) {}
+		try { removeSessionValue("__jfPurchaseRetry"); } catch (e) {}
+	} else {
+		try { removeSessionValue("__jfPurchaseLogin"); } catch (e) {}
+		try { removeSessionValue("__jfPurchaseRetry"); } catch (e) {}
+		try { removeSessionValue("__jfPurchaseCode"); } catch (e) {}
+	}
+	if (__extend) {
 
 		setReLoginFlag();
 		setTimeout(function () {
@@ -383,7 +393,7 @@ function autoLoginAfterUseVoucher() {
 	} else {
 		setTimeout(function () {
 			try { doLogin(); } catch (e) { newLogin(); }
-		}, 3000);
+		}, 5000);
 	}
 }
 
