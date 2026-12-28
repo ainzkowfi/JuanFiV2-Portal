@@ -110,8 +110,12 @@ function removeActiveVoucher() { try { removeStorageValue(scopedKey('activeVouch
 function adoptScopedVoucher(fill) {
 	try {
 
-		var sv = getActiveVoucher();
-		if (!sv) {
+		// A delete is logged in or out by the router with a live status page,
+		// so never let the saved history hand a removed code back as active.
+		var onStatus = false;
+		try { onStatus = (typeof STATE !== "undefined" && STATE == "status"); } catch (eSt) {}
+		var sv = onStatus ? "" : getActiveVoucher();
+		if (!sv && !onStatus) {
 			try {
 				var hist = getVoucherHistory();
 
@@ -122,12 +126,16 @@ function adoptScopedVoucher(fill) {
 				}
 			} catch (e2) { }
 		}
-		if (!sv) { try { sv = window.__macPrefill || ""; } catch (e3) { } }
-
+		var sub = "";
 		try {
-			var sub = submittedVoucherForPage();
+			sub = submittedVoucherForPage();
 			if (sub) { sv = sub; }
 		} catch (e4) { }
+		// On the status page the router is the only source of truth. Keep the
+		// code shown on screen, but do not fill from saved history when the
+		// router no longer knows this device.
+		if (onStatus && !sub) { sv = ""; }
+		if (!sv && !onStatus) { try { sv = window.__macPrefill || ""; } catch (e3) { } }
 		var mine = (voucher === "" || voucher === window.__adoptedPre);
 		if (mine) { voucher = sv; window.__adoptedPre = sv; }
 		if (fill && $("#voucherInput").length > 0) {
@@ -513,6 +521,27 @@ function parsePauseMarker(str) {
 	var noExpiry = (!raw || raw === "none");
 	var validUntil = noExpiry ? null : parseValidity(raw);
 	return { code: code, noExpiry: noExpiry, validUntil: validUntil, raw: s };
+}
+
+// A data file held after the user (or its validity scheduler) was removed.
+// A normal record is "code#valid-until"; a pause marker is "code#paused#...".
+// Anything else is stale and must not give the phone a countdown.
+function isStaleDataRecord(str, code) {
+	try {
+		var s = String(str == null ? "" : str).trim();
+		if (!s || s.length > 300 || s.indexOf("<") >= 0 || s === "not found") { return false; }
+		if (s.indexOf("#paused#") === 0 || s.indexOf("#paused") === 0) { return false; }
+		var hash = s.lastIndexOf("#");
+		if (hash <= 0) { return true; }
+		var fileCode = s.slice(0, hash).trim();
+		if (code && fileCode.toLowerCase() !== String(code).toLowerCase()) { return true; }
+		var raw = s.slice(hash + 1).trim();
+		return raw !== "none" && parseValidity(raw) == null;
+	} catch (e) { return false; }
+}
+
+function dropStaleValidityFor(code) {
+	try { if (code) { removeVouchValue(code, "validity"); removeVouchValue(code, "tempValidity"); removeVouchValue(code, "remain"); } } catch (e) {}
 }
 
 // Only the shared code index can clock-expire a marker: the validity
