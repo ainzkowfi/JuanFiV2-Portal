@@ -245,6 +245,8 @@ function scrubMemberPasswords() {
 		}
 		if (changed) { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h)); }
 	} catch (e) {}
+	try { removeStorageValue(memberFormCacheKey()); } catch (e) {}
+	try { removeStorageValue('memberForm_ERROR_SITE_ID'); } catch (e) {}
 }
 
 function setRememberMemberPw(on) {
@@ -303,7 +305,11 @@ function cacheMemberForm(name, pw) {
 		var u = String(name || '').trim();
 		if (!u) { return false; }
 		var p = (pw == null) ? '' : String(pw);
-		if (!p) {
+		// Never keep a member password in localStorage unless the user
+		// turned on rememberMemberPw.
+		if (!rememberMemberPw()) {
+			p = '';
+		} else if (!p) {
 			var old = getCachedMemberForm();
 			if (old && old.u.toLowerCase() === u.toLowerCase()) { p = old.p; }
 		}

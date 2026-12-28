@@ -327,6 +327,9 @@ function queueAutoLogin(fn) {
 function cancelAutoLogin() {
 	window.__pendingAutoLogin = null;
 	try { if (window.__autoLoginTimer) { clearTimeout(window.__autoLoginTimer); window.__autoLoginTimer = null; } } catch (e) {}
+	try { if (window.__coinAutoLoginTimer) { clearTimeout(window.__coinAutoLoginTimer); window.__coinAutoLoginTimer = null; } } catch (e) {}
+	try { if (window.__inuseRetryTimer) { clearTimeout(window.__inuseRetryTimer); window.__inuseRetryTimer = null; } } catch (e) {}
+	try { if (window.__jfPurchaseRetryTimer) { clearTimeout(window.__jfPurchaseRetryTimer); window.__jfPurchaseRetryTimer = null; } } catch (e) {}
 }
 
 function autoLoginAllowed() {
@@ -918,9 +921,12 @@ function resumeSession() {
 			try { setSessionValue("__inuseTries", String(inuseTries + 1)); } catch (e) {}
 			$.toast({ title: 'In use', content: willRetry ? "This code is online on another device. We'll keep trying automatically for a minute — or tap CONNECT to try now" : "This code is online on another device. Pause it there or wait a moment, then tap CONNECT to retry", type: 'warning', delay: 8000 });
 			if (willRetry) {
-				setTimeout(function () {
+				try { if (window.__inuseRetryTimer) { clearTimeout(window.__inuseRetryTimer); } } catch (eT0) {}
+				window.__inuseRetryTimer = setTimeout(function () {
+					window.__inuseRetryTimer = null;
 					try {
 						if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+						if (typeof STATE !== "undefined" && STATE !== "login") { return; }
 						try { clearAutoLoginTried(); } catch (e) {}
 						doLogin();
 					} catch (e) {}
@@ -996,6 +1002,8 @@ function resumeSession() {
 								return;
 							}
 						} catch (eG) {}
+						if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+						if (typeof STATE !== "undefined" && STATE !== "login") { return; }
 						try { clearAutoLoginTried(); } catch (eC) {}
 						var __retryCode = String(voucher || purchaseCode || "").trim();
 						if (__retryCode) {

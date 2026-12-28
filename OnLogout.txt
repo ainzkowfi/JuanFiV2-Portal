@@ -50,8 +50,9 @@
       :do { :set jfNm [/file get $jfId name] } on-error={};
       :if ($jfNm != "") do={
         :local jfOurs false;
+        :local jfC "";
         :do {
-          :local jfC [/file get $jfId contents];
+          :set jfC [/file get $jfId contents];
           :if ([:find $jfC ($user . "#")]=0) do={ :set jfOurs true };
         } on-error={};
         :if ($jfOurs) do={

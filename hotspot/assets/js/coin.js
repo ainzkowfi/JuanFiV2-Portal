@@ -391,7 +391,11 @@ function autoLoginAfterUseVoucher() {
 			sub();
 		}, 3000);
 	} else {
-		setTimeout(function () {
+		try { if (window.__coinAutoLoginTimer) { clearTimeout(window.__coinAutoLoginTimer); } } catch (eT0) {}
+		window.__coinAutoLoginTimer = setTimeout(function () {
+			window.__coinAutoLoginTimer = null;
+			if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+			if (typeof STATE !== "undefined" && STATE !== "login") { return; }
 			try { doLogin(); } catch (e) { newLogin(); }
 		}, 5000);
 	}

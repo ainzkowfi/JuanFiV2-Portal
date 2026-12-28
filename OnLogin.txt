@@ -78,7 +78,7 @@
     :if ($jfOld != $jfNew) do={
       :do { /file set "$jfFile" contents=$jfNew } on-error={ :log warning ("On-Login(" . $user . "): session file write failed") };
     };
-    :set jfLogin claimed;
+    :set jfLogin ok;
     :log debug ("On-Login(" . $user . "): mac=[" . $jfMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
   }
 };
