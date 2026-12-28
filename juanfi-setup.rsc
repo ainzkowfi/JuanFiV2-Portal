@@ -63,7 +63,7 @@
 :do { /system clock set time-zone-name=Asia/Manila } on-error={ :log warning "setup: timezone not set" };
 
 # --- hotspot profile: login-by + trial ---
-:do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-uptime=5m/1d trial-user-profile=default } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
+:do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-uptime="5m/1d" trial-user-profile=default } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
 
 # --- default user profile: idle + keepalive + status autorefresh ---
 :do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
