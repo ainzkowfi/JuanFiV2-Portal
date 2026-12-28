@@ -300,7 +300,13 @@ function paintPausedView() {
 	}
 	paintPausedTimeLeft();
 	try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); } } catch (e) {}
-	window.__pausedTimer = setInterval(paintPausedTimeLeft, 1000);
+	var pm = window.__pauseMarker || null;
+	if (!pm) { try { pm = getPauseCache(); } catch (eC2) {} }
+	// A frozen marker stores the time left at pause; it does not tick. Only a
+	// legacy absolute-until marker counts down to its expiry.
+	if (!(pm && pm.pausedSecs != null)) {
+		window.__pausedTimer = setInterval(paintPausedTimeLeft, 1000);
+	}
 }
 
 function paintPausedTimeLeft() {
@@ -308,7 +314,10 @@ function paintPausedTimeLeft() {
 	var txt = "-";
 	var secs = null;
 	try {
-		if (m && m.noExpiry) {
+		if (m && m.pausedSecs != null) {
+			secs = Math.max(0, parseInt(m.pausedSecs, 10) || 0);
+			txt = (secs <= 0) ? "expired" : formatExpiryLeft(new Date(new Date().getTime() + secs * 1000));
+		} else if (m && m.noExpiry) {
 			txt = "No expiry";
 		} else if (m && m.validUntil) {
 			var diff = m.validUntil.getTime() - new Date().getTime();

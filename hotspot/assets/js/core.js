@@ -1078,7 +1078,10 @@ function resumeSession() {
 				// toast (which would print the username as a code).
 				try { resumeMemberFromPauseCode(dead); } catch (e) {}
 			} else if (dead) {
-				try { prefillVoucherBox(dead); } catch (e) {}
+				// Do not put the expired code back in the voucher box. A router
+				// that still has leftover uptime could otherwise accept it.
+				try { prefillVoucherBox(""); } catch (e) {}
+				try { $("#voucherInput").val(""); } catch (e) {}
 				try { $.toast({ title: 'Expired', content: "This code has used up all its time", type: 'error', delay: 5000 }); } catch (e) {}
 			}
 			d.resolve();
@@ -1176,6 +1179,9 @@ function statusRecordIsOrphan(str, fv) {
 		if (isMemberUser(fv)) { return true; }
 		var m = parsePauseMarker(str);
 		if (m) {
+			// A frozen marker has no clock deadline; the router keeps it until
+			// RESUME. Only a legacy absolute-until marker can clock-expire.
+			if (m.pausedSecs != null) { return false; }
 			if (!m.noExpiry && (!m.validUntil || m.validUntil.getTime() < new Date().getTime())) { return true; }
 			return false;
 		}

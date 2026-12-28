@@ -258,12 +258,14 @@ function simulatorChecks() {
   eq("cause user request writes pause marker", pauseReq.contents, "VC111111#paused#none");
   const pauseOut = sim.onLogout({
     cause: "user logout", user: "VC111111", hasScheduler: true,
-    schedulerStartedAtMs: now, schedulerIntervalMin: 60,
-    fileContents: "VC111111#" + sim.formatRosTime(now + 60 * 60000)
+    schedulerStartedAtMs: now - 10 * 60000, schedulerIntervalMin: 60,
+    fileContents: "VC111111#" + sim.formatRosTime(now + 50 * 60000), nowMs: now
   });
-  eq("logout by the customer does not touch the scheduler", pauseOut.rescheduleSecs, null);
-  eq("logout by the customer writes the pause marker", pauseOut.contents,
-    "VC111111#paused#" + sim.formatRosTime(now + 60 * 60000));
+  eq("logout by the customer does not reschedule the scheduler", pauseOut.rescheduleSecs, null);
+  eq("logout by the customer freezes the time left", pauseOut.contents,
+    "VC111111#paused#3000");
+  check("logout removes the validity scheduler", pauseOut.removeScheduler === true,
+    JSON.stringify(pauseOut));
   check("logout writes the per-code pause index",
     pauseOut.index && pauseOut.index.name === "paused-VC111111.txt" && pauseOut.index.contents === pauseOut.contents,
     JSON.stringify(pauseOut.index));
@@ -271,12 +273,14 @@ function simulatorChecks() {
   // must show the paused screen for them too, so the remaining time is kept.
   const idleOut = sim.onLogout({
     cause: "idle timeout", user: "VC111111", hasScheduler: true,
-    schedulerStartedAtMs: now, schedulerIntervalMin: 60,
-    fileContents: "VC111111#" + sim.formatRosTime(now + 60 * 60000)
+    schedulerStartedAtMs: now - 10 * 60000, schedulerIntervalMin: 60,
+    fileContents: "VC111111#" + sim.formatRosTime(now + 50 * 60000), nowMs: now
   });
-  eq("idle timeout writes the pause marker", idleOut.contents,
-    "VC111111#paused#" + sim.formatRosTime(now + 60 * 60000));
-  eq("idle timeout does not touch the scheduler", idleOut.rescheduleSecs, null);
+  eq("idle timeout freezes the time left", idleOut.contents,
+    "VC111111#paused#3000");
+  eq("idle timeout does not reschedule the scheduler", idleOut.rescheduleSecs, null);
+  check("idle timeout removes the validity scheduler", idleOut.removeScheduler === true,
+    JSON.stringify(idleOut));
   check("idle timeout writes the per-code pause index",
     idleOut.index && idleOut.index.name === "paused-VC111111.txt" && idleOut.index.contents === idleOut.contents,
     JSON.stringify(idleOut.index));
@@ -314,32 +318,43 @@ function simulatorChecks() {
   check("resuming a paused session leaves the scheduler alone",
     pausedResume.scheduler === null, pausedResume.reason);
 
+  // Frozen marker (seconds left): the scheduler was removed on pause, so
+  // resume rebuilds it for that exact time starting now.
   const pausedRebuild = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
-    fileContents: "VC111111#paused#" + sim.formatRosTime(now + 30 * 60000), nowMs: now
+    fileContents: "VC111111#paused#1800", nowMs: now
   });
-  check("a paused session whose scheduler was deleted rebuilds it",
+  check("a frozen paused session rebuilds the scheduler",
     pausedRebuild.scheduler && pausedRebuild.scheduler.create, pausedRebuild.reason);
-  eq("the paused rebuild keeps the recorded expiry",
+  eq("the paused rebuild keeps the frozen time left",
     pausedRebuild.scheduler && pausedRebuild.scheduler.intervalMin, 30);
   eq("the paused rebuild rewrites the record as normal", pausedRebuild.contents,
     "VC111111#" + sim.formatRosTime(now + 30 * 60000));
+
+  const pausedLegacyRebuild = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
+    fileContents: "VC111111#paused#" + sim.formatRosTime(now + 30 * 60000), nowMs: now
+  });
+  check("a legacy paused session whose scheduler was deleted still rebuilds it",
+    pausedLegacyRebuild.scheduler && pausedLegacyRebuild.scheduler.create, pausedLegacyRebuild.reason);
+  eq("the legacy rebuild keeps the recorded expiry",
+    pausedLegacyRebuild.scheduler && pausedLegacyRebuild.scheduler.intervalMin, 30);
 
   // Same code paused on another AP's MAC: the marker is found in that file,
   // the current MAC gets the normal record, and the old marker is removed.
   const multiApResume = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
-    hasScheduler: true, schedulerIntervalMin: 60,
-    schedulerStartedAtMs: now - 10 * 60000,
     fileExists: false,
     otherFiles: [
-      { name: "aabbccddeeff.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) },
-      { name: "paused-VC111111.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 50 * 60000) }
+      { name: "aabbccddeeff.txt", contents: "VC111111#paused#3000" },
+      { name: "paused-VC111111.txt", contents: "VC111111#paused#3000" }
     ],
     nowMs: now
   });
   eq("resuming a marker from another MAC writes the normal record",
     multiApResume.contents, "VC111111#" + sim.formatRosTime(now + 50 * 60000));
+  eq("resuming a frozen marker from another MAC rebuilds the scheduler",
+    multiApResume.scheduler && multiApResume.scheduler.intervalMin, 50);
   check("resuming a marker from another MAC removes the stale marker",
     (multiApResume.removeFiles || []).indexOf("aabbccddeeff.txt") >= 0,
     JSON.stringify(multiApResume.removeFiles));
@@ -348,12 +363,12 @@ function simulatorChecks() {
     JSON.stringify(multiApResume.removeFiles));
   const multiApRebuild = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
-    otherFiles: [{ name: "112233445566.txt", contents: "VC111111#paused#" + sim.formatRosTime(now + 30 * 60000) }],
+    otherFiles: [{ name: "112233445566.txt", contents: "VC111111#paused#1800" }],
     nowMs: now
   });
   check("a marker on another MAC rebuilds a deleted scheduler",
     multiApRebuild.scheduler && multiApRebuild.scheduler.create, multiApRebuild.reason);
-  eq("the other-MAC rebuild keeps the recorded expiry",
+  eq("the other-MAC rebuild keeps the frozen time left",
     multiApRebuild.scheduler && multiApRebuild.scheduler.intervalMin, 30);
   const otherCodeFile = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
@@ -430,28 +445,44 @@ async function scenarios() {
   check("logged-out status serves the login page",
     r.body.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0);
   const pausedFile = dataFile(mac);
-  eq("logout writes the pause marker", pausedFile,
-    "VC123456#paused#" + firstFile.split("#").pop());
+  check("logout writes a frozen pause marker with the seconds left",
+    /^VC123456#paused#\d+$/.test(pausedFile || ""), pausedFile);
+  const pausedSecs = parseInt(String(pausedFile || "").split("#paused#")[1], 10);
+  check("the pause marker keeps about 60 minutes",
+    pausedSecs >= 3580 && pausedSecs <= 3600, String(pausedSecs));
   const pauseState = await state();
-  eq("logout leaves the scheduler as it was",
-    pauseState.schedulers.VC123456.intervalMin, 60);
+  check("logout removes the scheduler so the code cannot expire while paused",
+    !pauseState.schedulers.VC123456, JSON.stringify(pauseState.schedulers));
 
-  // RESUME before valid-until: login puts the normal record back.
+  // RESUME: login puts the normal record back and rebuilds the scheduler for
+  // the frozen time left, starting now.
   r = await request("POST", "/login", {
     form: { username: "VC123456", password: "" }
   });
   eq("resuming a paused session reaches status", r.headers.location, "/status");
   check("resume puts the normal record back",
     /^VC123456#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(dataFile(mac) || ""), dataFile(mac));
-  const resumedFile = dataFile(mac);
-  await request("POST", "/logout");
-  check("a second pause writes the marker again",
-    (dataFile(mac) || "").indexOf("VC123456#paused#") === 0, dataFile(mac));
-  check("the paused record kept the same expiry",
-    dataFile(mac) === "VC123456#paused#" + resumedFile.split("#").pop(), dataFile(mac));
+  const resumedState = await state();
+  check("resume rebuilds the scheduler for the frozen time left",
+    resumedState.schedulers.VC123456 &&
+    resumedState.schedulers.VC123456.intervalMin >= 59 &&
+    resumedState.schedulers.VC123456.intervalMin <= 60,
+    JSON.stringify(resumedState.schedulers.VC123456));
 
-  // Accidental deletion: the scheduler is still there and the next login
-  // rebuilds the record without adding time or growing the user list.
+  // Pause again: the time left is frozen again, not lost.
+  await request("POST", "/logout");
+  const pausedAgain = String(dataFile(mac) || "");
+  check("a second pause writes a frozen marker", /^VC123456#paused#\d+$/.test(pausedAgain), pausedAgain);
+  const pausedAgainSecs = parseInt(pausedAgain.split("#paused#")[1], 10);
+  check("the second marker keeps the remaining time",
+    pausedAgainSecs >= 3580 && pausedAgainSecs <= 3600, String(pausedAgainSecs));
+  r = await request("POST", "/login", {
+    form: { username: "VC123456", password: "" }
+  });
+  eq("resuming again reaches status", r.headers.location, "/status");
+
+  // Accidental deletion while the session is active: the scheduler is still
+  // there and the next login rebuilds the record without adding time.
   await request("POST", "/mock/deletefile");
   eq("delete removes the file", dataFile(mac), null);
   r = await request("POST", "/login", {
@@ -462,8 +493,11 @@ async function scenarios() {
   check("the deleted file comes back with the code and a date",
     /^VC123456#[a-z]{3}\/\d{2} \d{2}:\d{2}:\d{2}$/.test(healedFile || ""), healedFile);
   const healedState = await state();
-  eq("healing leaves the scheduler interval alone",
-    healedState.schedulers.VC123456.intervalMin, 60);
+  check("healing leaves the scheduler interval alone",
+    healedState.schedulers.VC123456 &&
+    healedState.schedulers.VC123456.intervalMin >= 59 &&
+    healedState.schedulers.VC123456.intervalMin <= 60,
+    JSON.stringify(healedState.schedulers.VC123456));
 
   // Reuse: logging in again with the same code must not mint another user.
   const usersBefore = Object.keys((await state()).users).length;
@@ -591,7 +625,6 @@ async function scenarios() {
   const beforeRebuild = await state();
   check("the rebuild code has a scheduler to lose",
     !!beforeRebuild.schedulers[rebuildCode], JSON.stringify(beforeRebuild.schedulers));
-  await request("POST", "/logout");
   await request("POST", "/mock/deletescheduler?user=" + rebuildCode);
   check("the scheduler is gone", !(await state()).schedulers[rebuildCode]);
   r = await request("POST", "/login", {

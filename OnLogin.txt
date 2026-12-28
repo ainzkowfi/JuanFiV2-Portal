@@ -37,7 +37,7 @@
   ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n" . \
   ":do {/file remove \"$HSFilePath/data/paused-$user.txt\"} on-error={};\r\n")
 
-:local jfLogin ok;
+:local jfLogin "";
 :if (($iTimeMin>0) and ($iUsrTime>0) and (($iUserReg="") or ($iExtCode=1))) do={
   :if (($iUserReg!="") and ($iExtCode=1)) do={
     :local iTimeInt [/system scheduler get $user interval];
@@ -92,6 +92,7 @@
 
 :local jfPaused false;
 :local jfPausedUntil "";
+:local jfPausedSecs -1;
 :if ($jfLogin = "ok") do={
   :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
     :do {
@@ -153,26 +154,46 @@
       :local jfPw 50;
       :while (($jfPw>0) and ([:len [/file find name=$jfFile]]=0)) do={ :set jfPw ($jfPw-1); :delay 200ms };
     };
-    :if ([/system scheduler find name=$user]="") do={
-      :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={
-        :local jfSp [:find $jfPausedUntil " "];
-        :if ($jfSp>0) do={
-          :local jfD [:pick $jfPausedUntil 0 $jfSp];
-          :local jfT [:pick $jfPausedUntil ($jfSp+1) [:len $jfPausedUntil]];
-          :if ([:len $jfD]<8) do={
-            :local jfNow [/system clock get date];
-            :local jfY [:pick $jfNow 0 4];
-            :if ([:len $jfNow]>10) do={ :set jfY [:pick $jfNow 7 11] };
-            :local jfOrd "jan feb mar apr may jun jul aug sep oct nov dec";
-            :local jfPosD [:find $jfOrd [:pick $jfD 0 3]];
-            :local jfPosN [:find $jfOrd [:pick $jfNow 0 3]];
-            :if (($jfPosD<$jfPosN) and ((((44-$jfPosN)/4)+($jfPosD/4))<=3)) do={ :set jfY ([:tonum $jfY]+1) };
-            :set jfD ($jfD . "/" . $jfY);
+    :if (([:len $jfPausedUntil]>0) and ([:len $jfPausedUntil]<=8) and ([:find "0123456789" [:pick $jfPausedUntil 0 1]]>=0)) do={
+      :do { :set jfPausedSecs [:tonum $jfPausedUntil] } on-error={ :set jfPausedSecs -1 };
+    };
+    :if ($jfPausedSecs>=0) do={
+      # Frozen pause marker (seconds left). OnLogout removed the scheduler, so
+      # rebuild it for that time starting now. The paused time is kept.
+      :if ([/system scheduler find name=$user]!="") do={
+        :do { /system scheduler remove [find name=$user] } on-error={};
+      };
+      :if ($jfPausedSecs<1) do={ :set jfPausedSecs 1 };
+      :local jfNowD [/system clock get date];
+      :local jfNowT [/system clock get time];
+      :do {
+        /system scheduler add name="$user" interval=($jfPausedSecs . "s") start-date=$jfNowD start-time=$jfNowT \
+          disable=no policy=ftp,read,write on-event=$jfEvent
+      } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler rebuild failed") };
+      :local jfW 10;
+      :while (($jfW>0) and ([/system scheduler find name=$user]="")) do={ :set jfW ($jfW-1); :delay 200ms };
+    } else={
+      :if ([/system scheduler find name=$user]="") do={
+        :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={
+          :local jfSp [:find $jfPausedUntil " "];
+          :if ($jfSp>0) do={
+            :local jfD [:pick $jfPausedUntil 0 $jfSp];
+            :local jfT [:pick $jfPausedUntil ($jfSp+1) [:len $jfPausedUntil]];
+            :if ([:len $jfD]<8) do={
+              :local jfNow [/system clock get date];
+              :local jfY [:pick $jfNow 0 4];
+              :if ([:len $jfNow]>10) do={ :set jfY [:pick $jfNow 7 11] };
+              :local jfOrd "jan feb mar apr may jun jul aug sep oct nov dec";
+              :local jfPosD [:find $jfOrd [:pick $jfD 0 3]];
+              :local jfPosN [:find $jfOrd [:pick $jfNow 0 3]];
+              :if (($jfPosD<$jfPosN) and ((((44-$jfPosN)/4)+($jfPosD/4))<=3)) do={ :set jfY ([:tonum $jfY]+1) };
+              :set jfD ($jfD . "/" . $jfY);
+            };
+            :do {
+              /system scheduler add name="$user" start-date=$jfD start-time=$jfT \
+                disable=no policy=ftp,read,write on-event=$jfEvent
+            } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler rebuild failed") };
           };
-          :do {
-            /system scheduler add name="$user" start-date=$jfD start-time=$jfT \
-              disable=no policy=ftp,read,write on-event=$jfEvent
-          } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler rebuild failed") };
         };
       };
     };
@@ -190,12 +211,14 @@
       };
       :log debug ("On-Login(" . $user . "): resumed paused session");
     } else={
-      :local jfPROld "";
-      :do { :set jfPROld [/file get $jfFile contents] } on-error={};
-      :if ($jfPROld != ($user . "#none")) do={
-        :do { /file set "$jfFile" contents=($user . "#none") } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
+      :if ($jfPausedSecs<0) do={
+        :local jfPROld "";
+        :do { :set jfPROld [/file get $jfFile contents] } on-error={};
+        :if ($jfPROld != ($user . "#none")) do={
+          :do { /file set "$jfFile" contents=($user . "#none") } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
+        };
+        :log debug ("On-Login(" . $user . "): resumed paused session [none]");
       };
-      :log debug ("On-Login(" . $user . "): resumed paused session [none]");
     };
     :do { /file remove $jfPFile } on-error={};
   };

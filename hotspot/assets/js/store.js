@@ -525,8 +525,15 @@ function parsePauseMarker(str) {
 	if (!code || isMemberUser(code)) { return null; }
 	raw = String(raw || "").trim();
 	var noExpiry = (!raw || raw === "none");
-	var validUntil = noExpiry ? null : parseValidity(raw);
-	return { code: code, noExpiry: noExpiry, validUntil: validUntil, raw: s };
+	// A frozen pause marker stores the seconds left at pause time. Older
+	// markers stored the absolute valid-until date; keep reading those too.
+	var pausedSecs = null;
+	if (!noExpiry && /^\d+$/.test(raw)) {
+		pausedSecs = parseInt(raw, 10);
+		if (!isFinite(pausedSecs) || pausedSecs < 0) { pausedSecs = 0; }
+	}
+	var validUntil = (noExpiry || pausedSecs != null) ? null : parseValidity(raw);
+	return { code: code, noExpiry: noExpiry, pausedSecs: pausedSecs, validUntil: validUntil, raw: s };
 }
 
 // A data file held after the user (or its validity scheduler) was removed.
