@@ -21,9 +21,13 @@
 :local NTP2 "216.239.35.4";
 # the vendo's static address (static in the JuanFi admin panel)
 :local VENDO "10.0.0.254";
+# optional: the vendo's MAC (AA:BB:CC:DD:EE:FF). When set, the bypass and the
+# input rule only match that device, not anyone who takes its IP.
+:local VENDOMAC "";
 
 :put "=== JuanFiV2 setup ===";
 :local fails 0;
+:do { /export file=jf-backup-before-setup } on-error={ :put "      backup: FAILED"; :set fails ($fails + 1); :log warning "setup: config backup not written" };
 :put "[1/8] Finding hotspot files...";
 
 # --- hotspot html directory: only needed so the site-id file lands where the
@@ -116,6 +120,10 @@
     :put "      OK";
   } on-error={ :put "      FAILED"; :set fails ($fails + 1); :log warning "setup: fasttrack rule not added" };
 } else={ :put "      already there, skipped" };
+# only internet-bound traffic, so your own forward drop rules still apply
+:if ([:len [/interface list find name="WAN"]] > 0) do={
+  :do { /ip firewall filter set [find comment="hotspot before fasttrack"] out-interface-list=WAN; :put "      limited to WAN: OK" } on-error={ :put "      limited to WAN: FAILED"; :set fails ($fails + 1) };
+} else={ :put "      NOTE: no interface list named WAN, rule is not limited" };
 
 # --- the vendo must be reachable before anyone logs in ---
 # The rate list on the login page is read straight from the vendo by a phone
@@ -138,7 +146,7 @@
   :do { /ip hotspot ip-binding add address=$VENDO type=bypassed comment="vendo"; :put "      ip-binding: added" } on-error={ :put "      ip-binding: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo ip-binding not added" }
 } else={ :put "      ip-binding: already there" };
 # and the vendo may reach the router itself (API, DNS) with nobody logged in
-:if ([:len [/ip firewall filter find chain=input comment="vendo"]] = 0) do={
+:if ([:len [/ip firewall filter find chain=input comment="vendo" src-address=$VENDO]] = 0) do={
   :do {
     :local r [/ip firewall filter add chain=input action=accept src-address=$VENDO comment="vendo"];
     :local top [:pick [/ip firewall filter find where !dynamic] 0];
@@ -146,6 +154,13 @@
     :put "      input rule: added";
   } on-error={ :put "      input rule: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo input rule not added" }
 } else={ :put "      input rule: already there" };
+:if ($VENDOMAC != "") do={
+  :do {
+    /ip hotspot ip-binding set [find address=$VENDO] mac-address=$VENDOMAC;
+    /ip firewall filter set [find chain=input comment="vendo" src-address=$VENDO] src-mac-address=$VENDOMAC;
+    :put "      MAC lock: OK";
+  } on-error={ :put "      MAC lock: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo MAC lock not applied" };
+};
 
 # --- site id (written once, never overwritten) ---
 :put "[8/8] Writing site-id and scheduler (may take a few seconds)...";
@@ -178,8 +193,17 @@
   :local sn "";
   :do { :set sn [/system routerboard get serial-number] } on-error={};
   :if ([:len $sn] < 4) do={ :set sn "hsprof1" };
-  :local hsDir "hotspot";
-  :do { :set hsDir [/ip hotspot profile get [find name="hsprof1"] html-directory] } on-error={};
+  # use whichever folder really holds the portal, whatever the profile is called
+  :local hsDir "";
+  :foreach p in=[/ip hotspot profile find] do={
+    :do {
+      :local d [/ip hotspot profile get $p html-directory];
+      :if (($hsDir = "") and ([/file find name=($d . "/portal.html")] != "")) do={ :set hsDir $d };
+    } on-error={};
+  };
+  :foreach c in={"flash/hotspot"; "hotspot"} do={
+    :if (($hsDir = "") and ([/file find name=($c . "/portal.html")] != "")) do={ :set hsDir $c };
+  };
   :if ($hsDir = "") do={ :set hsDir "hotspot" };
   :local dataDir ($hsDir . "/data");
   :if ([/file find name=$dataDir] = "") do={
@@ -194,7 +218,12 @@
     :local y 5;
     :while (($y > 0) and ([/file find name=$f] = "")) do={ :set y ($y - 1); :delay 1s };
   };
-  :do { /file set $f contents=$sn } on-error={ :log warning "site-id scheduler: write failed" };
+  # write only when empty: spares the flash and keeps a custom id
+  :local cur "";
+  :do { :set cur [/file get [find name=$f] contents] } on-error={};
+  :if ($cur = "") do={
+    :do { /file set $f contents=$sn } on-error={ :log warning "site-id scheduler: write failed" };
+  };
 };
 :foreach s in={"juanfi-site-id-boot";"juanfi-site-id"} do={
   :if ([:len [/system scheduler find name=$s]] > 0) do={ /system scheduler remove [find name=$s] };

@@ -4,7 +4,7 @@ function vendoUrl(path) {
 	return v + path;
 }
 
-function routerSiteGuard(cb, quiet) {
+function routerSiteGuard(cb, quiet, retried) {
 	var done = false;
 	var expected = "";
 	function finish(ok) {
@@ -20,7 +20,18 @@ function routerSiteGuard(cb, quiet) {
 	try {
 		if (typeof siteIdSuffix !== "undefined" && siteIdSuffix && !__siteIdFallback) { expected = String(siteIdSuffix).toUpperCase(); }
 	} catch (e) {}
-	if (!expected) { finish(false); return; }
+	if (!expected) {
+		// The first site-id fetch may have failed. Ask once more before refusing.
+		if (!retried && typeof loadSiteId === "function") {
+			try {
+				window.__siteIdPromise = null;
+				loadSiteId().always(function () { routerSiteGuard(cb, quiet, true); });
+				return;
+			} catch (eR) {}
+		}
+		finish(false);
+		return;
+	}
 	try {
 		if (window.__siteGuardOkVal === expected && window.__siteGuardOkAt && (Date.now() - window.__siteGuardOkAt) < 2000) { finish(true); return; }
 	} catch (eReuse) {}
@@ -289,7 +300,7 @@ function scheduleLiveSync(delay) {
 	window.__liveSyncTimer = setTimeout(function () {
 		window.__liveSyncTimer = null;
 		liveSyncCheck(false).always(function () {
-			if (!window.__liveSyncReloading) { scheduleLiveSync(4000); }
+			if (!window.__liveSyncReloading) { scheduleLiveSync(12000); }
 		});
 	}, delay);
 }

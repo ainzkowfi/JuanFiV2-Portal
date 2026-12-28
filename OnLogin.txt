@@ -6,6 +6,7 @@
 };
 :if ($HSFilePath = "") do={ :set HSFilePath "hotspot" };
 :local aUsrNote [/ip hotspot user get $user comment];
+:local jfNote $aUsrNote;
 /ip hotspot user set [find name=$user] comment="";
 :local aUsrNote [:toarray $aUsrNote];
 :local iUsrTime 0;
@@ -50,7 +51,10 @@
     :do { /system scheduler add name="$user" interval=$iTimeInt \
       start-date=$iDateBeg start-time=$iTimeBeg disable=no \
       policy=ftp,read,write on-event=$jfEvent
-    } on-error={ log error "( $user ) /system scheduler add => ERROR ADD!" };
+    } on-error={
+      /ip hotspot user set [find name=$user] comment=$jfNote;
+      log error "( $user ) /system scheduler add => ERROR ADD!, sale comment restored"
+    };
     :local x 10;:while (($x>0) and ([/system scheduler find name="$user"]="")) do={:set x ($x-1);:delay 1s};
   };
   :if ([/system scheduler find name=$user]!="") do={

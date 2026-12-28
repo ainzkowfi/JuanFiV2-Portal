@@ -260,7 +260,7 @@ window.addEventListener("pagehide", releaseCoinSlotOnExit);
 
 var __memSession = {};
 
-var ROUTER_PROBE_MS = 5000;
+var ROUTER_PROBE_MS = 15000;
 var ROUTER_PROBE_RETRY_MS = 1200;
 var ROUTER_CONTROL_SEL = "button, input, select, textarea";
 var ROUTER_CLICKABLE_SEL = "a, [role=\"button\"]";
