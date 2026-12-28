@@ -212,7 +212,9 @@ function render(state) {
 			var mpw = "";
 			try { mpw = memberLoginPw(); } catch (e) {}
 			pushMemberHistory(window.__memberName, mpw);
-			try { sessionStorage.removeItem("__jfMemberPw"); } catch (e) {}
+			// Keep __jfMemberPw: the member password is needed to resume
+			// the account after a pause (prefill of the member form on
+			// the login screen), so it must not be scrubbed here.
 		}
 	} catch (e) {}
 	try { paintVoucherHistory(); } catch (e) {}
