@@ -66,7 +66,7 @@
 :do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap } on-error={ :log warning ("setup: no hotspot profile named " . $PROF) };
 
 # --- default user profile: idle + keepalive + status autorefresh ---
-:do { /ip hotspot user profile set [find name="default"] idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
+:do { /ip hotspot user profile set default idle-timeout=none keepalive-timeout=30s status-autorefresh=1m } on-error={ :log warning "setup: no user profile named default" };
 
 # --- user profiles: shared-users is deliberately left alone ---
 # This used to raise every profile to shared-users=2 so a second device could
