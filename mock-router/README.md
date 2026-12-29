@@ -54,6 +54,8 @@ served straight out of `hotspot/`, so edits show up on reload.
 - `GET /mock/session` — session, scheduler and session-file text as JSON.
 - `POST /mock/reset` — wipe sessions, schedulers, codes and `data/`.
 - `GET /mock/state` — codes, schedulers, slot and sessions as JSON.
+- `POST /mock/comment?user=CODE&comment=25m%235%231%23MOCK` — set a code's
+  sale comment. Use it to model an extension purchase.
 
 The `/mock` page has buttons for all of these.
 

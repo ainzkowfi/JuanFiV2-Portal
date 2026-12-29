@@ -198,8 +198,10 @@ function onLogin(input) {
 
   // First branch: an expiry-bearing code, with or without an extension.
   // `limit` is used only as the >0 gate below; every interval comes from the
-  // sale comment, never from limit-uptime.
-  if (limit > 0 && usrTime > 0 && (!hasScheduler || extCode === 1)) {
+  // sale comment, never from limit-uptime. A paused record with no scheduler
+  // is skipped: the EXTEND button logs out (pause) then logs in, so the
+  // paused branch below must resume the frozen time and add the extension.
+  if (limit > 0 && usrTime > 0 && (!hasScheduler || extCode === 1) && !(paused && !hasScheduler)) {
     let interval;
     if (hasScheduler) {
       // Extension: add the purchased minutes to the scheduler's remaining
@@ -229,9 +231,15 @@ function onLogin(input) {
     const raw = paused.pausedUntil;
     if (raw && /^\d+$/.test(raw)) {
       const secs = Math.max(1, parseInt(raw, 10) || 0);
-      out.scheduler = { create: true, intervalMin: secs / 60 };
-      out.contents = user + "#" + formatRosTime(now + secs * 1000);
-      out.reason = "resume paused session (frozen time)";
+      // An extension purchase logs out and back in. OnLogout froze the time
+      // left; add the bought extension time to it instead of replacing it.
+      const addMin = (extCode === 1 && usrTime > 0) ? usrTime : 0;
+      const totalSecs = secs + addMin * 60;
+      out.scheduler = { create: true, intervalMin: totalSecs / 60 };
+      out.contents = user + "#" + formatRosTime(now + totalSecs * 1000);
+      out.reason = addMin > 0
+        ? "resume paused session with extension"
+        : "resume paused session (frozen time)";
       return finish();
     }
     if (hasScheduler) {

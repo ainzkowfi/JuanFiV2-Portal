@@ -196,6 +196,10 @@ at it, and removes the old MAC's record and the per-code index file after the
 new one is written. The old access point then no longer shows a stale paused
 screen. A marker from an older script that holds an absolute valid-until date
 still works: it counts down to that date and the scheduler is left in place.
+EXTEND also works from a live session: the portal logs out, the logout pauses
+the code, and the next login adds the extension sale time to the frozen time
+left. The new expiry is the time left before the extension plus the bought
+time.
 
 An open portal page also checks the router state again every few seconds and
 when the page wakes up (tab focus, page show or network back). If the state

@@ -37,7 +37,57 @@
   ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n" . \
   ":do {/file remove \"$HSFilePath/data/paused-$user.txt\"} on-error={};\r\n")
 
+:local jfOwn false;
+:if ([:len [/file find name=$jfFile]]>0) do={
+  :do {
+    :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOwn true };
+  } on-error={};
+}
+
+:local jfPaused false;
+:local jfPausedUntil "";
+:local jfPausedSecs -1;
+:if ([:len [/file find name=$jfPFile]]>0) do={
+  :do {
+    :local jfPText [/file get $jfPFile contents];
+    :local jfPre ($user . "#paused#");
+    :if ([:find $jfPText $jfPre]=0) do={
+      :set jfPaused true;
+      :set jfPausedUntil [:pick $jfPText [:len $jfPre] [:len $jfPText]];
+    };
+  } on-error={};
+};
+:if ((!$jfPaused) and ([:len [/file find name=$jfFile]]>0)) do={
+  :do {
+    :local jfRecMac [/file get $jfFile contents];
+    :local jfPreMac ($user . "#paused#");
+    :if ([:find $jfRecMac $jfPreMac]=0) do={
+      :set jfPaused true;
+      :set jfPausedUntil [:pick $jfRecMac [:len $jfPreMac] [:len $jfRecMac]];
+    };
+  } on-error={};
+};
+:if (!$jfPaused) do={
+  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
+    :do {
+      :local jfNm [/file get $jfId name];
+      :if ($jfNm != $jfPFile) do={
+        :local jfRecNow [/file get $jfId contents];
+        :local jfPre ($user . "#paused#");
+        :if ([:find $jfRecNow $jfPre]=0) do={
+          :set jfPaused true;
+          :set jfPausedUntil [:pick $jfRecNow [:len $jfPre] [:len $jfRecNow]];
+        };
+      };
+    } on-error={};
+  };
+};
+
+# A paused code keeps its scheduler removed, so an extension (the EXTEND
+# button logs out and back in) must resume the pause first. The sale branch
+# only runs for a non-paused code, or for a legacy pause that kept a scheduler.
 :local jfLogin "";
+:if ((!$jfPaused) or ($iUserReg!="")) do={
 :if (($iTimeMin>0) and ($iUsrTime>0) and (($iUserReg="") or ($iExtCode=1))) do={
   :if (($iUserReg!="") and ($iExtCode=1)) do={
     :local iTimeInt [/system scheduler get $user interval];
@@ -82,17 +132,8 @@
     :log debug ("On-Login(" . $user . "): mac=[" . $jfMac . "] time=[" . $iTimeMin . "] usr=[" . $iUsrTime . "] valid=[" . $iValidUntil . "]");
   }
 };
+};
 
-:local jfOwn false;
-:if ([:len [/file find name=$jfFile]]>0) do={
-  :do {
-    :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOwn true };
-  } on-error={};
-}
-
-:local jfPaused false;
-:local jfPausedUntil "";
-:local jfPausedSecs -1;
 :if ($jfLogin = "ok") do={
   :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
     :do {
@@ -106,41 +147,6 @@
     } on-error={};
   };
 } else={
-  :if ([:len [/file find name=$jfPFile]]>0) do={
-    :do {
-      :local jfPText [/file get $jfPFile contents];
-      :local jfPre ($user . "#paused#");
-      :if ([:find $jfPText $jfPre]=0) do={
-        :set jfPaused true;
-        :set jfPausedUntil [:pick $jfPText [:len $jfPre] [:len $jfPText]];
-      };
-    } on-error={};
-  };
-  :if ((!$jfPaused) and ([:len [/file find name=$jfFile]]>0)) do={
-    :do {
-      :local jfRecMac [/file get $jfFile contents];
-      :local jfPreMac ($user . "#paused#");
-      :if ([:find $jfRecMac $jfPreMac]=0) do={
-        :set jfPaused true;
-        :set jfPausedUntil [:pick $jfRecMac [:len $jfPreMac] [:len $jfRecMac]];
-      };
-    } on-error={};
-  };
-  :if (!$jfPaused) do={
-    :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-      :do {
-        :local jfNm [/file get $jfId name];
-        :if ($jfNm != $jfPFile) do={
-          :local jfRecNow [/file get $jfId contents];
-          :local jfPre ($user . "#paused#");
-          :if ([:find $jfRecNow $jfPre]=0) do={
-            :set jfPaused true;
-            :set jfPausedUntil [:pick $jfRecNow [:len $jfPre] [:len $jfRecNow]];
-          };
-        };
-      } on-error={};
-    };
-  };
   :if ($jfPaused) do={
     :set jfOwn true;
     :if ([:len [/file find name=$jfFile]]=0) do={
@@ -172,6 +178,15 @@
       } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler rebuild failed") };
       :local jfW 10;
       :while (($jfW>0) and ([/system scheduler find name=$user]="")) do={ :set jfW ($jfW-1); :delay 200ms };
+      # An extension purchase logs out (which pauses) and logs back in with
+      # an extension sale comment. Add that bought time to the paused time.
+      :if (($iExtCode=1) and ($iUsrTime>0)) do={
+        :do {
+          :local jfExtCur [/system scheduler get $user interval];
+          /system scheduler set $user interval=($jfExtCur + $iUsrTime);
+          :log debug ("On-Login(" . $user . "): paused session extended by [" . $iUsrTime . "]");
+        } on-error={ :log warning ("On-Login(" . $user . "): paused extension apply failed") };
+      };
     } else={
       :if ([/system scheduler find name=$user]="") do={
         :if (($jfPausedUntil!="none") and ([:len $jfPausedUntil]>8)) do={

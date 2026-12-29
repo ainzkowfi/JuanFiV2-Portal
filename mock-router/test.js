@@ -160,6 +160,20 @@ function simulatorChecks() {
     extend.scheduler.intervalMin === 70,
     JSON.stringify(extend.scheduler));
 
+  // The EXTEND button logs out (which pauses) and logs back in with an
+  // extension comment. The frozen time left must be kept and the bought time
+  // added, not replaced by the bought time alone.
+  const extendPaused = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30, extCode: 1,
+    hasScheduler: false, fileContents: "VC111111#paused#1200", nowMs: now
+  });
+  check("extension after the logout pause keeps the time left and adds the purchase",
+    extendPaused.scheduler && extendPaused.scheduler.create &&
+    extendPaused.scheduler.intervalMin === 50,
+    JSON.stringify(extendPaused));
+  eq("extension after pause writes the full new expiry",
+    extendPaused.contents, "VC111111#" + sim.formatRosTime(now + 50 * 60000));
+
   const noFloor = sim.onLogin({
     user: "VC111111", limitUptimeMin: 1440, usrTimeMin: 10, extCode: 1,
     hasScheduler: true, schedulerIntervalMin: 5, nowMs: now
@@ -676,6 +690,37 @@ async function scenarios() {
   eq("the first AP data file is gone", r.body, "not found");
   r = await request("GET", "/data/paused-" + apCode + ".txt");
   eq("resume removes the per-code pause index", r.body, "not found");
+
+  // Extend while online: the EXTEND button logs out (which pauses) then logs
+  // in with an extension comment. The new expiry must be the time left plus
+  // the bought time, not the bought time alone.
+  delete jar.jf_mac;
+  await request("GET", "/login");
+  const extMac = jar.jf_mac;
+  r = await request("GET", "/mock/voucher?minutes=60&usrTime=60");
+  const extCode = r.body.split(" ")[0];
+  await request("POST", "/login", { form: { username: extCode, password: "" } });
+  await request("POST", "/logout");
+  const beforeExtend = String(dataFile(extMac) || "");
+  check("pause before an extension keeps the time left",
+    beforeExtend.indexOf(extCode + "#paused#") === 0, beforeExtend);
+  const extSecsBefore = parseInt(beforeExtend.split("#paused#")[1], 10);
+  r = await request("POST", "/mock/comment?user=" + extCode + "&comment=" +
+    encodeURIComponent("25m#5#1#MOCK"));
+  eq("extension comment is set", r.status, 200);
+  r = await request("POST", "/login", {
+    form: { username: extCode, password: "" }
+  });
+  eq("extension login reaches status", r.headers.location, "/status");
+  const afterExtend = await state();
+  const extSch = afterExtend.schedulers[extCode];
+  check("extension adds the bought time to the paused time left",
+    extSch &&
+    Math.abs(extSch.intervalMin - (extSecsBefore / 60 + 25)) < 0.05,
+    JSON.stringify(extSch) + " before " + extSecsBefore + "s");
+  check("extension writes a normal record with the new expiry",
+    new RegExp("^" + extCode + "#[a-z]{3}/\\d{2} \\d{2}:\\d{2}:\\d{2}$").test(dataFile(extMac) || ""),
+    dataFile(extMac));
 
   // Settings and site id are what the portal reads at boot.
   r = await request("GET", "/settings.json");

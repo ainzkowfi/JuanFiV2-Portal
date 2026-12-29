@@ -460,6 +460,16 @@ const server = http.createServer(function (req, res) {
     }
     return text(res, code + " (" + minutes + " min)");
   }
+  if (p === "/mock/comment") {
+    // Model the vendo writing a sale comment on an existing code, such as the
+    // extension comment it writes before the portal logs out to re-login.
+    const who = u.searchParams.get("user") || "";
+    const comment = u.searchParams.get("comment") || "";
+    if (!who || !state.users[who]) { return text(res, "no user " + who, 404); }
+    state.users[who].comment = comment;
+    saveState();
+    return text(res, "comment set " + who + " = " + comment);
+  }
   if (p === "/mock/deletefile") {
     // Simulate deleting data/<mac>.txt by hand. The scheduler stays, which is
     // exactly the state the heal branch in OnLogin.txt is there for.
