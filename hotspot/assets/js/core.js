@@ -327,6 +327,9 @@ function queueAutoLogin(fn) {
 function cancelAutoLogin() {
 	window.__pendingAutoLogin = null;
 	try { if (window.__autoLoginTimer) { clearTimeout(window.__autoLoginTimer); window.__autoLoginTimer = null; } } catch (e) {}
+	try { if (window.__coinAutoLoginTimer) { clearTimeout(window.__coinAutoLoginTimer); window.__coinAutoLoginTimer = null; } } catch (e) {}
+	try { if (window.__inuseRetryTimer) { clearTimeout(window.__inuseRetryTimer); window.__inuseRetryTimer = null; } } catch (e) {}
+	try { if (window.__jfPurchaseRetryTimer) { clearTimeout(window.__jfPurchaseRetryTimer); window.__jfPurchaseRetryTimer = null; } } catch (e) {}
 }
 
 function autoLoginAllowed() {
@@ -918,9 +921,12 @@ function resumeSession() {
 			try { setSessionValue("__inuseTries", String(inuseTries + 1)); } catch (e) {}
 			$.toast({ title: 'In use', content: willRetry ? "This code is online on another device. We'll keep trying automatically for a minute — or tap CONNECT to try now" : "This code is online on another device. Pause it there or wait a moment, then tap CONNECT to retry", type: 'warning', delay: 8000 });
 			if (willRetry) {
-				setTimeout(function () {
+				try { if (window.__inuseRetryTimer) { clearTimeout(window.__inuseRetryTimer); } } catch (eT0) {}
+				window.__inuseRetryTimer = setTimeout(function () {
+					window.__inuseRetryTimer = null;
 					try {
 						if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+						if (typeof STATE !== "undefined" && STATE !== "login") { return; }
 						try { clearAutoLoginTried(); } catch (e) {}
 						doLogin();
 					} catch (e) {}
@@ -996,6 +1002,8 @@ function resumeSession() {
 								return;
 							}
 						} catch (eG) {}
+						if (typeof autoLoginAllowed === "function" && !autoLoginAllowed()) { return; }
+						if (typeof STATE !== "undefined" && STATE !== "login") { return; }
 						try { clearAutoLoginTried(); } catch (eC) {}
 						var __retryCode = String(voucher || purchaseCode || "").trim();
 						if (__retryCode) {
@@ -1070,7 +1078,10 @@ function resumeSession() {
 				// toast (which would print the username as a code).
 				try { resumeMemberFromPauseCode(dead); } catch (e) {}
 			} else if (dead) {
-				try { prefillVoucherBox(dead); } catch (e) {}
+				// Do not put the expired code back in the voucher box. A router
+				// that still has leftover uptime could otherwise accept it.
+				try { prefillVoucherBox(""); } catch (e) {}
+				try { $("#voucherInput").val(""); } catch (e) {}
 				try { $.toast({ title: 'Expired', content: "This code has used up all its time", type: 'error', delay: 5000 }); } catch (e) {}
 			}
 			d.resolve();
@@ -1168,6 +1179,9 @@ function statusRecordIsOrphan(str, fv) {
 		if (isMemberUser(fv)) { return true; }
 		var m = parsePauseMarker(str);
 		if (m) {
+			// A frozen marker has no clock deadline; the router keeps it until
+			// RESUME. Only a legacy absolute-until marker can clock-expire.
+			if (m.pausedSecs != null) { return false; }
 			if (!m.noExpiry && (!m.validUntil || m.validUntil.getTime() < new Date().getTime())) { return true; }
 			return false;
 		}

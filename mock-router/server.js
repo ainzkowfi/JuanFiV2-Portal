@@ -460,6 +460,16 @@ const server = http.createServer(function (req, res) {
     }
     return text(res, code + " (" + minutes + " min)");
   }
+  if (p === "/mock/comment") {
+    // Model the vendo writing a sale comment on an existing code, such as the
+    // extension comment it writes before the portal logs out to re-login.
+    const who = u.searchParams.get("user") || "";
+    const comment = u.searchParams.get("comment") || "";
+    if (!who || !state.users[who]) { return text(res, "no user " + who, 404); }
+    state.users[who].comment = comment;
+    saveState();
+    return text(res, "comment set " + who + " = " + comment);
+  }
   if (p === "/mock/deletefile") {
     // Simulate deleting data/<mac>.txt by hand. The scheduler stays, which is
     // exactly the state the heal branch in OnLogin.txt is there for.
@@ -674,9 +684,10 @@ const server = http.createServer(function (req, res) {
 
   if ((p === "/logout" || p === "/portal/logout") && (method === "GET" || method === "POST")) {
     const s = sessions.get(mac);
-    // A user logout is PAUSE: OnLogout rewrites this phone's record to
-    // "code#paused#valid-until" and leaves the scheduler alone. Member logins
-    // have no record under the account name, so the sim writes nothing there.
+    // A user logout is PAUSE: OnLogout freezes the time left in the marker
+    // ("code#paused#<seconds>") and removes the scheduler so the code cannot
+    // expire while paused. Member logins have no record under the account
+    // name, so the sim writes nothing there.
     if (s) {
       const sch = state.schedulers[s.user];
       const out = routeros.onLogout({
@@ -685,10 +696,15 @@ const server = http.createServer(function (req, res) {
         hasScheduler: !!sch,
         schedulerStartedAtMs: sch ? sch.startedAt : undefined,
         schedulerIntervalMin: sch ? sch.intervalMin : undefined,
-        fileContents: readDataFile(mac)
+        fileContents: readDataFile(mac),
+        nowMs: Date.now()
       });
       if (out.contents) { writeDataFile(mac, out.contents); }
       if (out.index) { writeDataFileByName(out.index.name, out.index.contents); }
+      if (out.removeScheduler && sch) {
+        delete state.schedulers[s.user];
+        saveState();
+      }
     }
     sessions.delete(mac);
     return redirect(res, "/login");

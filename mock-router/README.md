@@ -54,6 +54,8 @@ served straight out of `hotspot/`, so edits show up on reload.
 - `GET /mock/session` — session, scheduler and session-file text as JSON.
 - `POST /mock/reset` — wipe sessions, schedulers, codes and `data/`.
 - `GET /mock/state` — codes, schedulers, slot and sessions as JSON.
+- `POST /mock/comment?user=CODE&comment=25m%235%231%23MOCK` — set a code's
+  sale comment. Use it to model an extension purchase.
 
 The `/mock` page has buttons for all of these.
 
@@ -89,12 +91,12 @@ same states the router can:
 ## Useful checks
 
 - **Pause / RESUME:** log in, tap PAUSE — `mock-router/data/<mac>.txt` becomes
-  `code#paused#<valid-until>` and the scheduler stays put. Reloading (from any
-  browser on that MAC) must show the paused screen with the code and time left.
-  RESUME has to reach the router and land on the status page; `OnLogin` puts the
-  normal `code#<valid-until>` record back. When the scheduler expires while
-  paused, the file and scheduler are removed and the first return shows the
-  Expired toast once.
+  `code#paused#<seconds>` (the time left, frozen) and the scheduler is removed.
+  Reloading (from any browser on that MAC) must show the paused screen with the
+  code and the frozen time left. RESUME has to reach the router and land on the
+  status page; `OnLogin` rebuilds the scheduler for those seconds starting now
+  and writes the normal `code#<valid-until>` record back. The voucher does not
+  expire while paused.
 - **New login wins:** log in, then log in with the same code after deleting the
   `jf_mac` cookie — `/mock/state` must list only the newest session.
 - **Failed login:** `/login?error=invalid+username+or+password` puts an error on

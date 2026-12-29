@@ -198,8 +198,10 @@ function onLogin(input) {
 
   // First branch: an expiry-bearing code, with or without an extension.
   // `limit` is used only as the >0 gate below; every interval comes from the
-  // sale comment, never from limit-uptime.
-  if (limit > 0 && usrTime > 0 && (!hasScheduler || extCode === 1)) {
+  // sale comment, never from limit-uptime. A paused record with no scheduler
+  // is skipped: the EXTEND button logs out (pause) then logs in, so the
+  // paused branch below must resume the frozen time and add the extension.
+  if (limit > 0 && usrTime > 0 && (!hasScheduler || extCode === 1) && !(paused && !hasScheduler)) {
     let interval;
     if (hasScheduler) {
       // Extension: add the purchased minutes to the scheduler's remaining
@@ -220,11 +222,26 @@ function onLogin(input) {
     return finish();
   }
 
-  // Paused record: OnLogin.txt puts the normal record back. The scheduler was
-  // left alone by OnLogout; if it was deleted by hand while paused, rebuild it
-  // from the valid-until the marker kept. A no-expiry marker goes back to
-  // "code#none" with no scheduler.
+  // Paused record: OnLogin.txt puts the normal record back.
+  // Frozen marker (seconds left): OnLogout removed the scheduler, so rebuild
+  // it for that time starting now. The time spent paused is not lost.
+  // Legacy marker (absolute valid-until): keep the old behaviour.
+  // A no-expiry marker goes back to "code#none" with no scheduler.
   if (paused) {
+    const raw = paused.pausedUntil;
+    if (raw && /^\d+$/.test(raw)) {
+      const secs = Math.max(1, parseInt(raw, 10) || 0);
+      // An extension purchase logs out and back in. OnLogout froze the time
+      // left; add the bought extension time to it instead of replacing it.
+      const addMin = (extCode === 1 && usrTime > 0) ? usrTime : 0;
+      const totalSecs = secs + addMin * 60;
+      out.scheduler = { create: true, intervalMin: totalSecs / 60 };
+      out.contents = user + "#" + formatRosTime(now + totalSecs * 1000);
+      out.reason = addMin > 0
+        ? "resume paused session with extension"
+        : "resume paused session (frozen time)";
+      return finish();
+    }
     if (hasScheduler) {
       const interval = minutes(input.schedulerIntervalMin);
       if (interval > 0) {
@@ -233,8 +250,8 @@ function onLogin(input) {
         return finish();
       }
     }
-    if (paused.pausedUntil && paused.pausedUntil !== "none") {
-      const until = parseRosTime(paused.pausedUntil, now);
+    if (raw && raw !== "none") {
+      const until = parseRosTime(raw, now);
       if (until != null) {
         out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
         out.contents = user + "#" + formatRosTime(until);
@@ -291,9 +308,9 @@ function onLogin(input) {
 //
 // "session timeout" nudges the scheduler 5s out. "user request" (RouterOS's
 // real cause when the customer clicks logout; older builds say "user logout")
-// and the idle / keepalive timeouts write the pause marker into this phone's
-// existing record; the scheduler is never rescheduled by PAUSE, so the original
-// valid-until still ends the code.
+// and the idle / keepalive timeouts freeze the time left: the scheduler is
+// removed and the marker stores the seconds that were left. RESUME rebuilds
+// the scheduler for that time starting now.
 const PAUSE_CAUSES = [
   "user request", "user logout",
   "idle timeout", "keepalive timeout",
@@ -309,12 +326,20 @@ function onLogout(input) {
     if (!user || !record || record.user !== user) {
       return { rescheduleSecs: null, contents: null, reason: "no record for this user" };
     }
+    const nowMs = input.nowMs == null ? Date.now() : Number(input.nowMs);
     let until = "none";
+    let frozen = false;
     if (input.hasScheduler) {
+      let nextRunMs = null;
       if (input.schedulerNextRunMs != null) {
-        until = formatRosTime(input.schedulerNextRunMs);
+        nextRunMs = Number(input.schedulerNextRunMs);
       } else if (input.schedulerStartedAtMs != null && input.schedulerIntervalMin != null) {
-        until = formatRosTime(Number(input.schedulerStartedAtMs) + minutes(input.schedulerIntervalMin) * 60000);
+        nextRunMs = Number(input.schedulerStartedAtMs) + minutes(input.schedulerIntervalMin) * 60000;
+      }
+      if (nextRunMs != null && isFinite(nextRunMs)) {
+        // Frozen marker: whole seconds between now and the scheduler's next-run.
+        until = String(Math.max(0, Math.round((nextRunMs - nowMs) / 1000)));
+        frozen = true;
       } else if (record.paused) {
         until = record.pausedUntil || "none";
       } else {
@@ -324,11 +349,14 @@ function onLogout(input) {
     const marker = user + "#paused#" + until;
     return {
       rescheduleSecs: null,
+      // A frozen pause removes the validity scheduler so the code cannot
+      // expire while it is paused. RESUME rebuilds it from the marker.
+      removeScheduler: frozen,
       contents: marker,
       // OnLogout also writes data/paused-<code>.txt so the paused screen
       // shows on every access point, not only the first MAC's data file.
       index: { name: "paused-" + user + ".txt", contents: marker },
-      reason: "write pause marker"
+      reason: frozen ? "write frozen pause marker" : "write pause marker"
     };
   }
   if (cause !== "session timeout") {

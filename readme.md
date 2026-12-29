@@ -172,30 +172,34 @@ that as in use ("pause it there or wait 30s") instead of logging in and
 splitting the remaining time across two phones. PAUSE on the status page ends
 the session, so the code is free for the next device.
 
-PAUSE ends the router session. RouterOS reports a customer logout with
-`$cause = "user request"` (`OnLogout.txt` also accepts the older
-`"user logout"` spelling). `OnLogout.txt` writes the same pause marker when
-RouterOS logs the phone out with cause `"idle timeout"` or `"keepalive timeout"`,
-so a hotspot profile that uses those timeouts pauses the code automatically
-instead of losing time. Other causes (such as `"session timeout"` or
-`"admin reset"`) do not pause. `OnLogout.txt` finds the record whose content starts
-with `<code>#` and rewrites it to `<code>#paused#<valid-until>` (or
-`<code>#paused#none` for an unlimited account); the validity scheduler is not
-moved. `OnLogout.txt` also writes `data/paused-<code>.txt` (index file). The browser
-reads that file by the stored voucher code, so the paused screen shows on
-every access point even when the phone gets a new MAC on each AP. Any browser
-on that phone then opens the paused screen from that marker, even days later.
-RESUME logs in with the stored code and `OnLogin.txt` puts the normal record
-back. `OnLogin.txt` scans every data file for this code's marker, so a resume
-on another access point (new MAC) still works; it creates the new MAC's data
-file, points the scheduler cleanup event at it, and removes the old MAC's
-record and the per-code index file after the new one is written. The old
-access point then no longer shows a stale paused screen. When the original
-valid-until time passes while paused, the scheduler event deletes the data
-file and the marker. The first visit after that shows the login page with the
-Expired toast once, then clears the local pause flag. Because the voucher user
-is kept, a later login attempt with the old code still shows the Expired toast
-from RouterOS.
+PAUSE ends the router session and freezes the time left. RouterOS reports a
+customer logout with `$cause = "user request"` (`OnLogout.txt` also accepts
+the older `"user logout"` spelling). `OnLogout.txt` writes the same pause
+marker when RouterOS logs the phone out with cause `"idle timeout"` or
+`"keepalive timeout"`, so a hotspot profile that uses those timeouts pauses
+the code automatically instead of losing time. Other causes (such as
+`"session timeout"` or `"admin reset"`) do not pause. `OnLogout.txt` finds the
+record whose content starts with `<code>#`, works out the seconds between now
+and the validity scheduler's next-run, removes that scheduler, and rewrites
+the record to `<code>#paused#<seconds>` (or `<code>#paused#none` for an
+unlimited account). The code cannot expire while it is paused, and the paused
+screen shows the frozen time left without ticking. `OnLogout.txt` also writes
+`data/paused-<code>.txt` (index file). The browser reads that file by the
+stored voucher code, so the paused screen shows on every access point even when
+the phone gets a new MAC on each AP. Any browser on that phone then opens the
+paused screen from that marker, even days later. RESUME logs in with the stored
+code and `OnLogin.txt` rebuilds the scheduler for the frozen seconds starting
+now, so the time spent paused is not lost. `OnLogin.txt` scans every data file
+for this code's marker, so a resume on another access point (new MAC) still
+works; it creates the new MAC's data file, points the scheduler cleanup event
+at it, and removes the old MAC's record and the per-code index file after the
+new one is written. The old access point then no longer shows a stale paused
+screen. A marker from an older script that holds an absolute valid-until date
+still works: it counts down to that date and the scheduler is left in place.
+EXTEND also works from a live session: the portal logs out, the logout pauses
+the code, and the next login adds the extension sale time to the frozen time
+left. The new expiry is the time left before the extension plus the bought
+time.
 
 An open portal page also checks the router state again every few seconds and
 when the page wakes up (tab focus, page show or network back). If the state

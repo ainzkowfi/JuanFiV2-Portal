@@ -34,9 +34,10 @@ function usage(code) {
   out.write([
     "usage: node tools/deploy.js <user@host> [remote-dir] [--stamp-only] [--dry-run]",
     "",
-    "  remote-dir    hotspot html-directory on the router (default: hotspot)",
-    "  --stamp-only  rewrite ?v= tokens locally, do not upload",
-    "  --dry-run     show the scp command, do not run it",
+    "  remote-dir       hotspot html-directory on the router (default: hotspot)",
+    "  --stamp-only     rewrite ?v= tokens locally, do not upload",
+    "  --dry-run        show the scp command, do not run it",
+    "  --with-settings  also upload settings.json (by default the router copy is kept)",
     ""
   ].join("\n"));
   process.exit(code);
@@ -47,10 +48,12 @@ let target = "";
 let remoteDir = "hotspot";
 let stampOnly = false;
 let dryRun = false;
+let withSettings = false;
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--stamp-only") { stampOnly = true; }
   else if (a === "--dry-run") { dryRun = true; }
+  else if (a === "--with-settings") { withSettings = true; }
   else if (a === "-h" || a === "--help") { usage(0); }
   else if (!target) { target = a; }
   else { remoteDir = a; }
@@ -153,16 +156,20 @@ if (dryRun) {
 function upload(legacy) {
   // Local-only files never go to the router: session data, a legacy
   // settings.local.json (the portal no longer reads it), and the
-  // documentation copies of the settings shape.
+  // documentation copies of the settings shape. settings.json is also
+  // skipped by default so a deploy does not overwrite the router's copy;
+  // pass --with-settings to upload it on purpose.
   const skip = ["data", "settings.local.json", "settings.example.json", "settings.schema.json"];
+  if (!withSettings) { skip.push("settings.json"); }
   const files = fs.readdirSync(PORTAL).filter(function (n) {
     return skip.indexOf(n) < 0;
   });
   const argv = (legacy ? ["-O"] : []).concat(["-r"], files, [target + ":" + remoteDir + "/"]);
   console.log("scp " + argv.join(" "));
   const r = spawnSync("scp", argv, {
-    cwd: PORTAL, stdio: "inherit"
+    cwd: PORTAL, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8"
   });
+  if (r.stderr) { process.stderr.write(r.stderr); }
   return r;
 }
 
