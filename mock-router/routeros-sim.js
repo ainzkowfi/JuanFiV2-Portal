@@ -178,7 +178,10 @@ function onLogin(input) {
     const r = parseRecord(f.contents);
     if (r && r.user === user && r.paused) { otherPaused = r; }
   });
-  const paused = (record && record.user === user && record.paused) ? record : otherPaused;
+  let paused = (record && record.user === user && record.paused) ? record : otherPaused;
+  // a seconds-left marker next to a running scheduler is stale
+  const stale = !!(paused && hasScheduler && /^\d+$/.test(paused.pausedUntil || ""));
+  if (stale) { paused = null; }
 
   const out = { contents: null, scheduler: null, reason: "" };
   const finish = function () {
@@ -267,7 +270,7 @@ function onLogin(input) {
   // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the
   // record from the scheduler's next-run without adding time, so a file
   // deleted by hand comes back on the next login instead of staying gone.
-  if (hasScheduler && !fileExists) {
+  if (hasScheduler && (!fileExists || stale)) {
     const interval = minutes(input.schedulerIntervalMin);
     if (interval > 0) {
       out.contents = user + "#" + formatRosTime(start + interval * 60000);

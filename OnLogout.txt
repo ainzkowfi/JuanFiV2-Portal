@@ -84,8 +84,8 @@
         :if (($jfUe>0) and ($jfNe>0)) do={
           :set jfRem ($jfUe - $jfNe);
           :if ($jfRem<0) do={ :set jfRem 0 };
-          :do { /system scheduler remove $jfReg } on-error={};
-          :if ([:len [/system scheduler find name=$user]]=0) do={ :set jfFrozen true };
+          # the scheduler is removed only after the marker is saved (below)
+          :set jfFrozen true;
         };
       };
     };
@@ -145,7 +145,8 @@
     };
   };
   :if (!$jfFound) do={ :log warning ("On-Logout(" . $user . "): no session file to mark paused") };
-  :if ($jfFound) do={
+  :local jfSaved $jfFound;
+  :if ($jfFound or $jfFrozen) do={
     :local jfPF ($HSFilePath . "/data/paused-" . $user . ".txt");
     :if ([:len [/file find name=$jfPF]]=0) do={
       :do { /file print file=$jfPF where name="dummyfile" } on-error={};
@@ -159,6 +160,15 @@
         /file set $jfPF contents=$jfMarker;
         :log debug ("On-Logout(" . $user . "): pause index [" . $jfPF . "]");
       } on-error={ :log warning ("On-Logout(" . $user . "): pause index failed [" . $jfPF . "]") };
+    };
+    :do { :if ([/file get $jfPF contents] = $jfMarker) do={ :set jfSaved true } } on-error={};
+  };
+  # Remove the expiry only once the time left is safely on flash.
+  :if ($jfFrozen) do={
+    :if ($jfSaved) do={
+      :do { /system scheduler remove [find name=$user] } on-error={ :log warning ("On-Logout(" . $user . "): scheduler remove failed") };
+    } else={
+      :log error ("On-Logout(" . $user . "): pause not saved, expiry keeps running");
     };
   };
 }

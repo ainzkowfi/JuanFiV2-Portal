@@ -25,7 +25,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/js/rates.js` | Rates table, cache and loader |
 | `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack, vendo reachability and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, vendo reachability and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |

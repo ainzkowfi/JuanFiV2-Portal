@@ -83,6 +83,18 @@
   };
 };
 
+# Seconds-left markers are only valid while no scheduler exists (OnLogout
+# removes it). With a scheduler running, such a marker is stale: ignore it.
+:local jfStale false;
+:if ($jfPaused and ($iUserReg!="") and ([:len $jfPausedUntil]<=8) and ([:typeof [:tonum $jfPausedUntil]]="num")) do={
+  :set jfStale true;
+  :set jfPaused false;
+  :set jfPausedUntil "";
+  :set jfOwn false;
+  :log warning ("On-Login(" . $user . "): ignored stale pause marker");
+};
+:local jfExtDone false;
+
 # A paused code keeps its scheduler removed, so an extension (the EXTEND
 # button logs out and back in) must resume the pause first. The sale branch
 # only runs for a non-paused code, or for a legacy pause that kept a scheduler.
@@ -134,19 +146,7 @@
 };
 };
 
-:if ($jfLogin = "ok") do={
-  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-    :do {
-      :local jfNm [/file get $jfId name];
-      :if ($jfNm != $jfFile) do={
-        :local jfOther [/file get $jfId contents];
-        :if ([:find $jfOther ($user . "#")]=0) do={
-          :do { /file remove $jfNm; :log debug ("On-Login(" . $user . "): removed stale record [" . $jfNm . "]") } on-error={};
-        };
-      };
-    } on-error={};
-  };
-} else={
+:if ($jfLogin != "ok") do={
   :if ($jfPaused) do={
     :set jfOwn true;
     :if ([:len [/file find name=$jfFile]]=0) do={
@@ -184,6 +184,7 @@
         :do {
           :local jfExtCur [/system scheduler get $user interval];
           /system scheduler set $user interval=($jfExtCur + $iUsrTime);
+          :set jfExtDone true;
           :log debug ("On-Login(" . $user . "): paused session extended by [" . $iUsrTime . "]");
         } on-error={ :log warning ("On-Login(" . $user . "): paused extension apply failed") };
       };
@@ -235,7 +236,12 @@
         :log debug ("On-Login(" . $user . "): resumed paused session [none]");
       };
     };
-    :do { /file remove $jfPFile } on-error={};
+    # Bought time that could not be applied goes back on the user, so the
+    # next login can apply it.
+    :if (($iUsrTime>0) and (!$jfExtDone) and (($iExtCode=1) or ([/system scheduler find name=$user]=""))) do={
+      /ip hotspot user set [find name=$user] comment=$jfNote;
+      :log error ("On-Login(" . $user . "): paid time not applied, sale comment restored");
+    };
   };
 };
 
@@ -302,3 +308,26 @@
   };
   :log debug ("On-Login(" . $user . "): no-scheduler session file [" . $jfFile . "] valid=[none]");
 }
+
+# Once this MAC holds a normal record, drop every other record for the code
+# (old pause markers included). Nothing is removed if the resume failed.
+:local jfGood false;
+:if (($jfLogin="ok") or $jfPaused or $jfStale) do={
+:do {
+  :local jfCur [/file get $jfFile contents];
+  :if (([:find $jfCur ($user . "#")]=0) and ([:typeof [:find $jfCur "#paused#"]]!="num")) do={ :set jfGood true };
+} on-error={};
+};
+:if ($jfGood) do={
+  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
+    :do {
+      :local jfNm [/file get $jfId name];
+      :if ($jfNm != $jfFile) do={
+        :local jfOther [/file get $jfId contents];
+        :if ([:find $jfOther ($user . "#")]=0) do={
+          :do { /file remove $jfNm; :log debug ("On-Login(" . $user . "): removed stale record [" . $jfNm . "]") } on-error={};
+        };
+      };
+    } on-error={};
+  };
+};

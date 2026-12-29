@@ -354,6 +354,18 @@ function simulatorChecks() {
   eq("the legacy rebuild keeps the recorded expiry",
     pausedLegacyRebuild.scheduler && pausedLegacyRebuild.scheduler.intervalMin, 30);
 
+  // An old seconds-left marker must not override a running scheduler.
+  const staleMarker = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
+    hasScheduler: true, schedulerIntervalMin: 20, schedulerStartedAtMs: now,
+    otherFiles: [{ name: "aabbccddeeff.txt", contents: "VC111111#paused#3600" }],
+    nowMs: now
+  });
+  check("a stale pause marker does not rebuild the running scheduler",
+    !staleMarker.scheduler, staleMarker.reason);
+  eq("a stale pause marker keeps the scheduler expiry",
+    staleMarker.contents, "VC111111#" + sim.formatRosTime(now + 20 * 60000));
+
   // Same code paused on another AP's MAC: the marker is found in that file,
   // the current MAC gets the normal record, and the old marker is removed.
   const multiApResume = sim.onLogin({

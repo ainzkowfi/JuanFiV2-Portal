@@ -7,7 +7,6 @@
 #   - hotspot profile login-by + trial
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
 #   - trial users the hotspot's own trial left behind
-#   - FastTrack bypass rule for the hotspot subnets
 #   - walled-garden / ip-binding / input rules so the vendo stays reachable
 #     while nobody is logged in (edit VENDO below for another address)
 #   - the site-id file the portal reads from data/site-id.txt
@@ -28,7 +27,7 @@
 :put "=== JuanFiV2 setup ===";
 :local fails 0;
 :do { /export file=jf-backup-before-setup } on-error={ :put "      backup: FAILED"; :set fails ($fails + 1); :log warning "setup: config backup not written" };
-:put "[1/8] Finding hotspot files...";
+:put "[1/7] Finding hotspot files...";
 
 # --- hotspot html directory: only needed so the site-id file lands where the
 # --- portal looks for it. Reads the profile, then probes the usual folders.
@@ -54,7 +53,7 @@
 } else={ :put "      OK" };
 
 # --- NTP + timezone ---
-:put "[2/8] Setting NTP and time zone...";
+:put "[2/7] Setting NTP and time zone...";
 :local rosV "";
 :do { :set rosV [:pick [/system resource get version] 0 1] } on-error={ :set rosV "" };
 :local ntpCmd "";
@@ -63,7 +62,7 @@
 :do { /system clock set time-zone-name=Asia/Manila; :put "      time zone: OK" } on-error={ :put "      time zone: FAILED"; :set fails ($fails + 1); :log warning "setup: timezone not set" };
 
 # --- hotspot profile: login-by + trial ---
-:put "[3/8] Setting hotspot profile...";
+:put "[3/7] Setting hotspot profile...";
 :if ([:len [/ip hotspot profile find name=$PROF]] = 0) do={
   :put ("      FAILED: no hotspot profile named " . $PROF); :set fails ($fails + 1);
   :log warning ("setup: no hotspot profile named " . $PROF);
@@ -74,7 +73,7 @@
 };
 
 # --- default user profile: idle + keepalive + status autorefresh ---
-:put "[4/8] Setting default user profile...";
+:put "[4/7] Setting default user profile...";
 :if ([:len [/ip hotspot user profile find name="default"]] = 0) do={
   :put "      FAILED: no user profile named default"; :set fails ($fails + 1);
   :log warning "setup: no user profile named default";
@@ -95,7 +94,7 @@
 # device that uses it, then never removes it. The list therefore grows forever
 # and unused trial names crowd the real vouchers. Only a trial user with no live
 # session is removed here, so an active trial keeps running.
-:put "[5/8] Removing leftover trial users...";
+:put "[5/7] Removing leftover trial users...";
 :local removed 0;
 :foreach jfTU in=[/ip hotspot user find] do={
   :do {
@@ -110,21 +109,6 @@
 };
 :put ("      done, removed: " . $removed);
 
-# --- FastTrack bypass for the hotspot subnets ---
-:put "[6/8] Adding FastTrack bypass rule...";
-:if ([:len [/ip firewall filter find comment="hotspot before fasttrack"]] = 0) do={
-  :do {
-    :local r [/ip firewall filter add chain=forward action=accept protocol=tcp dst-port=80,443 src-address=10.0.0.0/16 comment="hotspot before fasttrack"];
-    :local top [:pick [/ip firewall filter find where !dynamic] 0];
-    :if ($top != $r) do={ /ip firewall filter move $r destination=$top };
-    :put "      OK";
-  } on-error={ :put "      FAILED"; :set fails ($fails + 1); :log warning "setup: fasttrack rule not added" };
-} else={ :put "      already there, skipped" };
-# only internet-bound traffic, so your own forward drop rules still apply
-:if ([:len [/interface list find name="WAN"]] > 0) do={
-  :do { /ip firewall filter set [find comment="hotspot before fasttrack"] out-interface-list=WAN; :put "      limited to WAN: OK" } on-error={ :put "      limited to WAN: FAILED"; :set fails ($fails + 1) };
-} else={ :put "      NOTE: no interface list named WAN, rule is not limited" };
-
 # --- the vendo must be reachable before anyone logs in ---
 # The rate list on the login page is read straight from the vendo by a phone
 # that is not logged in yet. A hotspot intercepts web requests from such a
@@ -135,7 +119,7 @@
 # JuanFi's own setup allowlists the vendo for this; the three rules below are
 # the same ones, kept here so they survive a fresh hotspot build. Run the
 # script once per vendo address in a multi-vendo site.
-:put ("[7/8] Allowing vendo " . $VENDO . "...");
+:put ("[6/7] Allowing vendo " . $VENDO . "...");
 :if ([:len [/ip hotspot walled-garden ip find dst-address=$VENDO]] = 0) do={
   :do { /ip hotspot walled-garden ip add action=accept dst-address=$VENDO comment="vendo"; :put "      walled-garden: added" } on-error={ :put "      walled-garden: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo walled-garden not added" }
 } else={
@@ -163,7 +147,7 @@
 };
 
 # --- site id (written once, never overwritten) ---
-:put "[8/8] Writing site-id and scheduler (may take a few seconds)...";
+:put "[7/7] Writing site-id and scheduler (may take a few seconds)...";
 :local siteFile ($dataDir . "/site-id.txt");
 :local siteOld "";
 :do { :set siteOld [/file get [find name=$siteFile] contents] } on-error={ :set siteOld "" };
