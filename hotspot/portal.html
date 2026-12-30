@@ -4,7 +4,7 @@
 
 <head>
 	<meta charset="utf-8">
-	<link rel="stylesheet" href="assets/css/portal.css?v=52978609">
+	<link rel="stylesheet" href="assets/css/portal.css?v=859d751c">
 	<link rel="icon" type="image/x-icon" sizes="32x32" href="favicon.ico?v=ecb2fe72">
 		<title>Voucher Hotspot Portal</title>
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
@@ -114,7 +114,6 @@
 			<h1 class="brand-big" id="brandHeader">Voucher<em>Hotspot</em></h1>
 			<div class="clientline"><span id="clientIp">10.0.0.1</span> &bull; <span id="clientMac">AA:BB:CC:DD:EE:FF</span></div>
 		</div>
-		<button type="button" id="histBtn" class="iconbtn" aria-label="Login history" onclick="showHistoryView(); return false"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></button>
 	</header>
 
 	<div id="vendoSelectDiv">
@@ -132,22 +131,13 @@
 					<div id="voucherBlock" style="margin-top: 15px;">
 			<label for="voucherInput" class="vouchlabel">Voucher code</label>
 			<div class="voucher-pill">
-				<input type="text" class="form-control" id="voucherInput" name="voucher" list="voucherHistoryCodes" aria-label="Voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ doLogin(); return false; }">
-				<datalist id="voucherHistoryCodes"></datalist>
+				<input type="text" class="form-control" id="voucherInput" name="voucher" aria-label="Voucher code" placeholder="Voucher code…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="go" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ doLogin(); return false; }">
 				<button type="button" id="connectBtn" onClick="doLogin(); return false" class="btn btn-info">CONNECT</button>
 			</div>
 			<div id="voucherErr" role="alert"></div>
 		</div>
 
 		<div class="loginopts">
-		<div id="trialWrap" style="display: none; text-align: center; margin-top: 10px;">
-			<a id="trialBtn" class="trial-toggle" href="#">
-				<span class="member-text">
-					<span class="member-title">Free Trial</span>
-					<span class="member-hint">Limited free access</span>
-				</span>
-			</a>
-		</div>
 		<div id="memberSection">
 			<button type="button" class="panelTitle toggle member-toggle" id="memberSectionBodyHead" aria-expanded="false" aria-controls="memberSectionBody" onclick="toggleBlock('memberSectionBody'); return false;">
 				<span class="member-text">
@@ -216,25 +206,6 @@
 		<div id="coinSlot-status"></div>
 	</div>
 
-	
-	<div id="view-history" style="display: none" role="dialog" aria-modal="true" aria-labelledby="histTitle">
-		<div class="histhead">
-			<h2 class="sub" id="histTitle">Login history</h2>
-			<button type="button" id="histBack" class="btn btn-info" onclick="closeHistoryView(); return false">BACK</button>
-		</div>
-		<label class="vhist-remember"><input type="checkbox" id="rememberPwToggle" onchange="setRememberMemberPw(this.checked); paintVoucherHistory(); return false;"> Remember member passwords in history (stored on this device)</label>
-		<div id="vhistFull" class="vhistlist"></div>
-	</div>
-
-	
-	<div id="view-diag" style="display: none" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
-		<div class="histhead">
-			<h2 class="sub" id="diagTitle">Diagnostics</h2>
-			<button type="button" id="diagBack" class="btn btn-info" onclick="closeDiag(); return false">BACK</button>
-		</div>
-		<pre id="diagBody" class="diagbody"></pre>
-		<button type="button" id="diagCopy" class="btn btn-success" style="width:100%;" onclick="copyDiag(); return false">COPY</button>
-	</div>
 
 	<div id="ratesSection">
 		<span class="panelTitle">Wi-Fi Rates</span>
@@ -267,16 +238,6 @@
 			<button type="button" id="forfeitNo" class="btn btn-success">KEEP GOING</button>
 		</div>
 
-		<div id="convertWrap" class="convertbar">
-			
-			<button type="button" id="convertToggle" class="convertlink" aria-expanded="false" aria-controls="convertBody" onclick="toggleConvertBlock(); return false">Add time with another code</button>
-			<div id="convertBody" style="display: none;">
-				<div class="convertrow">
-					<input type="text" id="convertVoucherCode" class="convertinput" name="convertVoucherCode" aria-label="Voucher code" placeholder="Voucher code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="text" enterkeyhint="done" translate="no" onkeydown="var ev = window.event || event; if (ev && (ev.key === 'Enter' || ev.keyCode === 13)){ convertVoucherAction(); return false; }">
-					<button type="button" id="convertBtn" class="btn btn-success btn-convert" onclick="convertVoucherAction(); return false">ADD TIME</button>
-				</div>
-			</div>
-		</div>
 	</div>
 
 	<footer class="footer">
@@ -285,7 +246,6 @@
 			<span class="brand-sub" id="footCopy" style="font-size:10px;opacity:.45;">&copy; <span id="footYear"></span></span>
 			<span class="brand-sub" id="siteTag" style="font-size:10px;opacity:.45;"></span>
 			<span class="brand-sub" id="ifaceTag" style="font-size:10px;opacity:.45;"></span>
-			<span class="brand-sub" id="portalVer" style="font-size:10px;opacity:.45;"></span>
 		</div>
 	</footer>
 
@@ -297,13 +257,13 @@
 		<form name="logout" action="/portal/logout" style="display:none" aria-hidden="true"></form>
 
 		<script src="assets/js/jquery.min.js?v=c8e1c8b3"></script>
-		<script src="assets/js/pure.js?v=d3997514"></script>
-		<script src="assets/js/rates.js?v=aeda8404"></script>
-		<script src="assets/js/store.js?v=93e179e9"></script>
-		<script src="assets/js/net.js?v=a9c2c08d"></script>
-		<script src="assets/js/ui.js?v=8ec575e2"></script>
-		<script src="assets/js/coin.js?v=5169dc4d"></script>
-		<script src="assets/js/core.js?v=eddd6fa2"></script>
+		<script src="assets/js/pure.js?v=2d04a923"></script>
+		<script src="assets/js/rates.js?v=fc277756"></script>
+		<script src="assets/js/store.js?v=5f63f146"></script>
+		<script src="assets/js/net.js?v=f1750673"></script>
+		<script src="assets/js/ui.js?v=492981c8"></script>
+		<script src="assets/js/coin.js?v=16fdf7e0"></script>
+		<script src="assets/js/core.js?v=ffb475be"></script>
 		<script>if (window.loginAction) { document.sendin.action = window.loginAction; }
 			if (window.logoutAction) {
 				if (document.logout) { document.logout.action = window.logoutAction; }

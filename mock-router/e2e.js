@@ -7,8 +7,7 @@
 // mock-router/server.js as the hotspot. Covers the flows that used to be
 // verified by hand: boot reveal vs rates paint, the rates cache, the
 // single-reload wrong-code path, member typing not being hijacked by the
-// voucher auto-login, button press feedback, the diagnostics sheet and the
-// unified history view.
+// voucher auto-login, button press feedback and the member login flow.
 //
 //   node mock-router/e2e.js
 //
@@ -296,24 +295,6 @@ async function main() {
       await page.eval("location.pathname"), "/login");
     eq("no session was opened under the member", await page.eval("fetch('/mock/session').then(function(r){return r.json()}).then(function(j){return j.user})"), null);
 
-    // G. Diagnostics sheet via the footer triple-tap.
-    await page.eval("(function(){var f=document.getElementById('footCopy'); f.click(); f.click(); f.click(); return true;})()");
-    eq("triple-tap opens the diagnostics sheet", await page.eval("document.getElementById('view-diag').style.display"), "block");
-    const diag = await page.eval("document.getElementById('diagBody').textContent");
-    check("diagnostics list rates and UA", diag.indexOf("Rates:") >= 0 && diag.indexOf("UA:") >= 0, diag.slice(0, 80));
-    await page.eval("closeDiag(); true");
-    eq("diagnostics closes", await page.eval("document.getElementById('view-diag').style.display"), "none");
-
-    // H. History: one clean list, tapping a code fills the box and logs in.
-    await page.eval("showHistoryView(); true");
-    eq("history view opens", await page.eval("document.getElementById('view-history').style.display"), "block");
-    eq("the old bank overlay is gone", await page.eval("!!document.getElementById('view-bank')"), false);
-    check("a history row is listed", await page.waitFor("document.querySelectorAll('#vhistFull .vhist-row').length > 0", 5000));
-    eq("history rows have no save button", await page.eval("document.querySelectorAll('#vhistFull .vhist-save').length"), 0);
-    ctl.loginPosts = 0;
-    await page.eval("(function(){var r=document.querySelector('#vhistFull .vhist-row'); r.click(); return true;})()");
-    check("tapping a history code logs in", await page.waitFor("location.pathname === '/status'", 12000));
-
     // I. Audit regressions: unknown-probe member pause, mismatched prefill,
     //    stale pause state, disabled member section and the pending probe.
     // Reset the mock first so the previous logout's pause marker does not
@@ -423,44 +404,9 @@ async function main() {
       memberRoute.user + "/" + memberRoute.pw, "juanmember/secret123");
     eq("member route opens the member form", memberRoute.body, "block");
 
-    const probeState = await page.eval(`(async function(){
-      var app = document.getElementById("app");
-      var b = document.createElement("button");
-      b.type = "button";
-      b.id = "auditProbeBtn";
-      b.textContent = "probe";
-      app.appendChild(b);
-      await new Promise(function (r) { setTimeout(r, 50); });
-      var lockedWhileUnknown = b.disabled || b.hasAttribute("data-router-offline-locked");
-      var hits = 0;
-      b.addEventListener("click", function () { hits++; });
-      window.__routerOnline = null;
-      var evNull = new MouseEvent("click", { bubbles: true, cancelable: true });
-      b.dispatchEvent(evNull);
-      var hitsNull = hits;
-      window.__routerOnline = false;
-      var evOffline = new MouseEvent("click", { bubbles: true, cancelable: true });
-      b.dispatchEvent(evOffline);
-      var hitsOffline = hits;
-      window.__routerOnline = true;
-      b.remove();
-      return {
-        lockedWhileUnknown: lockedWhileUnknown,
-        nullPrevented: evNull.defaultPrevented,
-        nullHits: hitsNull,
-        offlinePrevented: evOffline.defaultPrevented,
-        offlineHits: hitsOffline
-      };
-    })()`);
-    eq("controls stay usable while the first router probe is pending", probeState.lockedWhileUnknown, false);
-    eq("clicks pass through while the router state is unknown",
-      [probeState.nullPrevented, probeState.nullHits].join("|"), "false|1");
-    eq("proven-offline clicks are still blocked",
-      [probeState.offlinePrevented, probeState.offlineHits].join("|"), "true|1");
-
     // J. The last successful member login is cached in the browser so the
     //    member form prefills on later login pages, after a pause and in a
-    //    new tab, without requiring the history password checkbox.
+    //    new tab.
     await page.eval(`(function(){
       try {
         Object.keys(localStorage).forEach(function (k) {
@@ -488,14 +434,12 @@ async function main() {
       return {
         creds: c ? (c.u + "/" + c.p) : "",
         raw: !!raw,
-        histPw: hist ? hist.pw : "missing",
-        remember: rememberMemberPw()
+        histPw: hist ? hist.pw : ""
       };
     })()`);
     eq("member login caches the last successful credentials", cachedForm.creds, "membercache/cachepw123");
     eq("the cached form is stored in localStorage", cachedForm.raw, true);
-    eq("cached form does not need the history password checkbox",
-      [String(cachedForm.remember), cachedForm.histPw].join("|"), "false|");
+    eq("history entries keep no member password", cachedForm.histPw, "");
 
     await page.eval("fetch('/mock/logout').then(function(){return true})");
     await page.eval("(function(){ try { sessionStorage.clear(); } catch (e) {} return true; })()");

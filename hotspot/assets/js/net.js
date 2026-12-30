@@ -10,7 +10,7 @@ function routerSiteGuard(cb, quiet, retried) {
 	function finish(ok) {
 		if (done) { return; }
 		done = true;
-		if (ok) { try { window.__siteGuardOkAt = Date.now(); window.__siteGuardOkVal = expected; } catch (eS) {} try { cb(); } catch (e) {} return; }
+		if (ok) { try { window.__siteGuardOkAt = Date.now(); window.__siteGuardOkVal = expected; } catch (eS) {} try { window.__routerOnline = true; } catch (eRO) {} try { cb(); } catch (e) {} return; }
 		if (!quiet) {
 			try {
 				$.toast({ title: "Not connected", content: "Not connected to the hotspot Wi-Fi. Reconnect to this hotspot and try again.", type: "error", delay: 6000 });
@@ -108,10 +108,7 @@ function applySettings(text) {
 		if (typeof __setJson.footerSocialIcon === "string" && __setJson.footerSocialIcon) { footerSocialIcon = __setJson.footerSocialIcon; }
 		if (typeof __setJson.currency === "string" && __setJson.currency) { currencySym = __setJson.currency; }
 		if (typeof __setJson.showMemberSection === "boolean") { showMemberSection = __setJson.showMemberSection; }
-		if (typeof __setJson.showTrialLogin === "boolean") { showTrialLogin = __setJson.showTrialLogin; }
-		if (typeof __setJson.trialNoExtend === "boolean") { trialNoExtend = __setJson.trialNoExtend; }
 		if (typeof __setJson.macAsVoucherCode === "boolean") { macAsVoucherCode = __setJson.macAsVoucherCode; }
-		if (typeof __setJson.showConvertVoucher === "boolean") { showConvertVoucher = __setJson.showConvertVoucher; }
 		}
 	} catch (e) {}
 }
@@ -233,27 +230,13 @@ function livePortalState(cb) {
 			if (hasErr) { cb("login"); return; }
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
-				var nowMs = (new Date()).getTime();
 				if (pauseIndexClockExpired(m)) { m = null; }
 				if (m) {
 					try { window.__pauseMarker = m; } catch (e) {}
-					try { savePauseCache(m); } catch (eSC) {}
 					cb("paused");
 					return;
 				}
-				if (res && res.unknown) {
-					var cached = null;
-					try { cached = getPauseCache(); } catch (eGC) {}
-					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() + 12 * 3600 * 1000 <= nowMs));
-					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
-					if (cachedOk) {
-						try { window.__pauseMarker = cached; } catch (eCM) {}
-						cb("paused");
-						return;
-					}
-					cb(null);
-					return;
-				}
+				if (res && res.unknown) { cb(null); return; }
 				cb("login");
 			});
 		})
@@ -271,7 +254,7 @@ function liveSyncCheck(fromWake) {
 	if (cur === "login") {
 		try {
 			var ae = document.activeElement;
-			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword" || ae.id === "convertVoucherCode")) {
+			if (ae && (ae.id === "voucherInput" || ae.id === "memberUsername" || ae.id === "memberPassword")) {
 				d.resolve();
 				return d.promise();
 			}
@@ -295,323 +278,25 @@ function liveSyncCheck(fromWake) {
 	return d.promise();
 }
 
-function scheduleLiveSync(delay) {
-	try { if (window.__liveSyncTimer) { clearTimeout(window.__liveSyncTimer); } } catch (e) {}
-	window.__liveSyncTimer = setTimeout(function () {
-		window.__liveSyncTimer = null;
-		liveSyncCheck(false).always(function () {
-			if (!window.__liveSyncReloading) { scheduleLiveSync(12000); }
-		});
-	}, delay);
-}
-
 function startLiveSync() {
 	if (window.__liveSyncStarted) { return; }
 	window.__liveSyncStarted = true;
-	var wake = function () {
-		liveSyncCheck(true);
-		setTimeout(function () { liveSyncCheck(true); }, 2500);
-	};
+	var wake = function () { liveSyncCheck(true); };
 	try {
 		document.addEventListener("visibilitychange", function () { if (!document.hidden) { wake(); } });
 		window.addEventListener("focus", wake);
 		window.addEventListener("pageshow", function (ev) { if (ev && ev.persisted) { wake(); } });
 		window.addEventListener("online", wake);
 	} catch (e) {}
-	try {
-		if (window.__portalSlowTimer) { clearInterval(window.__portalSlowTimer); }
-		window.__portalSlowTimer = setInterval(function () {
-			try {
-				if (document.hidden || STATE !== "login") { return; }
-				if (typeof routerIsBlocked === "function" && routerIsBlocked()) { return; }
-				liveSyncCheck(true);
-			} catch (e) {}
-		}, 30000);
-	} catch (e) {}
-	scheduleLiveSync(4000);
 }
 
-// Proven offline: the first probe has failed twice and the offline banner is
-// showing. While the first probe is still pending (null), user actions should
-// try instead of silently doing nothing.
+// Proven offline: the site-id load or the last action check failed.
 function routerIsOffline() {
 	return window.__routerOnline === false;
 }
 
-// Conservative check for background work (auto-login, live sync): stay quiet
-// until the router has been confirmed reachable.
+// Background work (auto-login, live sync) stays quiet when the router is
+// known to be unreachable.
 function routerIsBlocked() {
-	return window.__routerOnline !== true;
-}
-
-function routerResponseIsPortal(data) {
-	try { if (typeof isRouterPortalHtml === "function") { return isRouterPortalHtml(data); } } catch (e) {}
-	var s = String(data == null ? "" : data);
-	return s.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0
-		|| (s.indexOf("Voucher Hotspot - Status") >= 0 && s.indexOf('id="curV"') >= 0);
-}
-
-function routerOfflineNotice() {
-	var el = document.getElementById("routerOfflineNotice");
-	if (el) { return el; }
-	el = document.createElement("div");
-	el.id = "routerOfflineNotice";
-	el.setAttribute("role", "status");
-	el.setAttribute("aria-live", "polite");
-	var b = document.createElement("b");
-	b.textContent = "Not connected to the hotspot Wi-Fi";
-	var s = document.createElement("span");
-	s.textContent = "Reconnect to the Wi-Fi to use this portal.";
-	el.appendChild(b);
-	el.appendChild(s);
-	try { document.body.insertBefore(el, document.body.firstChild); }
-	catch (e) { try { document.body.appendChild(el); } catch (e2) {} }
-	return el;
-}
-
-function routerMutationPause(fn) {
-	var obs = window.__routerControlObserver;
-	var app = document.getElementById("app");
-	if (obs && app) { try { obs.disconnect(); } catch (e) {} }
-	try { fn(); } finally {
-		if (obs && app) {
-			try {
-				obs.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
-			} catch (e2) {}
-		}
-	}
-}
-
-function routerLockControlsIn(root) {
-	if (!root) { return; }
-	var controls = [];
-	try { if (root.matches && root.matches(ROUTER_CONTROL_SEL)) { controls.push(root); } } catch (e) {}
-	try {
-		var list = root.querySelectorAll ? root.querySelectorAll(ROUTER_CONTROL_SEL) : [];
-		for (var i = 0; i < list.length; i++) { controls.push(list[i]); }
-	} catch (e2) {}
-	for (var c = 0; c < controls.length; c++) {
-		var el = controls[c];
-		if (el.getAttribute("data-router-offline-locked") === "1") {
-			if (!el.disabled) { el.disabled = true; }
-		} else if (!el.disabled) {
-			el.setAttribute("data-router-offline-locked", "1");
-			el.disabled = true;
-		}
-	}
-	var links = [];
-	try { if (root.matches && root.matches(ROUTER_CLICKABLE_SEL)) { links.push(root); } } catch (e3) {}
-	try {
-		var ll = root.querySelectorAll ? root.querySelectorAll(ROUTER_CLICKABLE_SEL) : [];
-		for (var j = 0; j < ll.length; j++) { links.push(ll[j]); }
-	} catch (e4) {}
-	for (var l = 0; l < links.length; l++) {
-		if (links[l].getAttribute("data-router-offline-aria") !== "1") {
-			links[l].setAttribute("data-router-offline-aria", "1");
-			links[l].setAttribute("aria-disabled", "true");
-		}
-	}
-}
-
-function routerUnlockControls() {
-	var app = document.getElementById("app");
-	if (!app) { return; }
-	try {
-		var locked = app.querySelectorAll("[data-router-offline-locked]");
-		for (var i = 0; i < locked.length; i++) {
-			locked[i].removeAttribute("data-router-offline-locked");
-			if (locked[i].disabled) { locked[i].disabled = false; }
-		}
-		var aria = app.querySelectorAll("[data-router-offline-aria]");
-		for (var j = 0; j < aria.length; j++) {
-			aria[j].removeAttribute("data-router-offline-aria");
-			aria[j].removeAttribute("aria-disabled");
-		}
-	} catch (e) {}
-}
-
-function applyRouterOfflineUi(offline) {
-	offline = !!offline;
-	try { document.body.classList.toggle("router-offline", offline); } catch (e) {}
-	var app = document.getElementById("app");
-	if (app) {
-		try {
-			if (offline) { app.setAttribute("inert", ""); app.inert = true; }
-			else { app.removeAttribute("inert"); app.inert = false; }
-		} catch (e2) {}
-	}
-	try {
-		var notice = routerOfflineNotice();
-		notice.style.display = offline ? "flex" : "none";
-		if (offline) { notice.removeAttribute("aria-hidden"); }
-		else { notice.setAttribute("aria-hidden", "true"); }
-	} catch (e3) {}
-	routerMutationPause(function () {
-		if (offline) { routerLockControlsIn(app); }
-		else { routerUnlockControls(); }
-	});
-}
-
-function startRouterControlObserver() {
-	if (window.__routerControlObserver || typeof MutationObserver === "undefined") { return; }
-	var app = document.getElementById("app");
-	if (!app) { return; }
-	try {
-		window.__routerControlObserver = new MutationObserver(function (muts) {
-			if (window.__routerOnline !== false) { return; }
-			var relock = false;
-			for (var i = 0; i < muts.length; i++) {
-				var m = muts[i];
-				if (m.type === "attributes") {
-					var el = m.target;
-					if (!el || !el.matches || !el.matches(ROUTER_CONTROL_SEL)) { continue; }
-					if (el.disabled) {
-
-						if (el.getAttribute("data-router-offline-locked") === "1") {
-							el.removeAttribute("data-router-offline-locked");
-						}
-					} else {
-						relock = true;
-					}
-				} else if (m.type === "childList" && m.addedNodes && m.addedNodes.length) {
-					relock = true;
-				}
-			}
-			if (relock) {
-				routerMutationPause(function () { routerLockControlsIn(app); });
-			}
-		});
-		window.__routerControlObserver.observe(app, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
-	} catch (e) {}
-}
-
-function routerBlockInteraction(ev) {
-	if (!routerIsOffline()) { return; }
-	try {
-		if (ev.type === "keydown" || ev.type === "keypress") {
-			var k = ev.key, c = ev.keyCode;
-			if (!(k === "Enter" || k === " " || k === "Spacebar" || c === 13 || c === 32)) { return; }
-		}
-		var t = ev.target;
-		var app = document.getElementById("app");
-		if (!app || !t || !app.contains(t)) { return; }
-		ev.preventDefault();
-		ev.stopPropagation();
-		if (ev.stopImmediatePropagation) { ev.stopImmediatePropagation(); }
-	} catch (e) {}
-}
-
-function setRouterReachable(ok) {
-	ok = !!ok;
-	var prev = window.__routerOnline;
-	if (prev === ok) {
-		if (!ok) { applyRouterOfflineUi(true); }
-		return;
-	}
-	window.__routerOnline = ok;
-	applyRouterOfflineUi(!ok);
-	if (!ok) {
-		try { cancelAutoLogin(); } catch (e) {}
-	} else if (prev === false) {
-
-		try { if (bootDone) { liveSyncCheck(true); } } catch (e2) {}
-	}
-}
-
-function scheduleRouterProbe(delay) {
-	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); } } catch (e) {}
-	window.__routerProbeTimer = setTimeout(function () {
-		window.__routerProbeTimer = null;
-		routerProbeNow();
-	}, delay);
-}
-
-function routerProbeNow() {
-	if (window.__routerProbeBusy) { window.__routerProbeAgain = true; return; }
-	try { if (window.__routerProbeTimer) { clearTimeout(window.__routerProbeTimer); window.__routerProbeTimer = null; } } catch (e) {}
-	if (document.hidden && window.__routerOnline !== null) {
-		scheduleRouterProbe(ROUTER_PROBE_MS);
-		return;
-	}
-	window.__routerProbeBusy = true;
-	var settled = false;
-	function finish(ok) {
-		if (settled) { return; }
-		settled = true;
-		window.__routerProbeBusy = false;
-		try { __diag.router = ok ? "reachable" : "not reachable"; } catch (e) {}
-		if (ok) {
-			window.__routerProbeFails = 0;
-			setRouterReachable(true);
-			scheduleRouterProbe(ROUTER_PROBE_MS);
-		} else {
-			window.__routerProbeFails = (window.__routerProbeFails || 0) + 1;
-			if (window.__routerProbeFails >= 2) { setRouterReachable(false); }
-			scheduleRouterProbe(window.__routerProbeFails >= 2 ? ROUTER_PROBE_MS : ROUTER_PROBE_RETRY_MS);
-		}
-		if (window.__routerProbeAgain) {
-			window.__routerProbeAgain = false;
-			routerProbeNow();
-		}
-	}
-
-	try {
-		// Reachability probe: ping.txt is just the portal marker, so this
-		// costs a few bytes instead of the whole portal page every 5s. The
-		// ping is only a fast-path success: any other outcome (request
-		// failure, or a 200 without the marker — e.g. a missing/empty
-		// ping.txt in the html folder) falls back to the full portal page
-		// check, so bad ping content alone can never lock users offline.
-		var portalFallback = function () {
-			try {
-				$.ajax({
-					type: "GET",
-					url: "/portal.html?jf_conn=" + (new Date()).getTime(),
-					timeout: ROUTER_TIMEOUT,
-					cache: false,
-					dataType: "text"
-				}).done(function (data) {
-					finish(routerResponseIsPortal(data));
-				}).fail(function () { finish(false); });
-			} catch (e3) { finish(false); }
-		};
-		$.ajax({
-			type: "GET",
-			url: "/ping.txt?jf_conn=" + (new Date()).getTime(),
-			timeout: ROUTER_TIMEOUT,
-			cache: false,
-			dataType: "text"
-		}).done(function (data) {
-			if (routerResponseIsPortal(data)) { finish(true); } else { portalFallback(); }
-		}).fail(function () { portalFallback(); });
-	} catch (e2) { finish(false); }
-}
-
-function startRouterWatch() {
-	if (window.__routerWatchStarted) { return; }
-	window.__routerWatchStarted = true;
-	if (typeof window.__routerOnline === "undefined") { window.__routerOnline = null; }
-	startRouterControlObserver();
-	try {
-		document.addEventListener("click", routerBlockInteraction, true);
-		document.addEventListener("submit", routerBlockInteraction, true);
-		document.addEventListener("keydown", routerBlockInteraction, true);
-		document.addEventListener("keypress", routerBlockInteraction, true);
-		document.addEventListener("visibilitychange", function () { if (!document.hidden) { routerProbeNow(); } });
-		window.addEventListener("focus", function () { routerProbeNow(); });
-		window.addEventListener("pageshow", function (ev) {
-			if (ev && ev.persisted) {
-				// Just re-probe: forcing the offline UI here flashed "Not
-				// connected" on every bfcache restore until the probe
-				// answered, even on a healthy connection.
-				routerProbeNow();
-			}
-		});
-		window.addEventListener("online", function () { routerProbeNow(); });
-
-		window.addEventListener("offline", function () { routerProbeNow(); });
-	} catch (e) {}
-
-	window.__routerProbeFails = 0;
-	routerProbeNow();
+	return window.__routerOnline === false;
 }

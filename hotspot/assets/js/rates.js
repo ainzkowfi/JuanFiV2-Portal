@@ -96,12 +96,6 @@ function loadRates(attempt) {
 	}
 	d = __ratesDeferred || $.Deferred();
 	gen = __ratesGen;
-	var __rt0 = Date.now();
-	var __rcached = false;
-	try { __rcached = !!getWifiRatesCache(); } catch (e) {}
-	function noteRates(result) {
-		try { __diag.rates = { host: host, result: result, ms: Date.now() - __rt0, cached: __rcached }; } catch (e) {}
-	}
 	if (paintCachedRates(host)) {
 
 		try { d.resolve(); } catch (e) {}
@@ -125,7 +119,6 @@ function loadRates(attempt) {
 		var text = String(data == null ? "" : data);
 
 		if (text.indexOf("<") !== -1) {
-			noteRates("html-page");
 			if (!paintCachedRates(host)) {
 				showRatesError("The coin box answered with a web page instead of a rate list.");
 				setVendoHealthy(false);
@@ -136,7 +129,6 @@ function loadRates(attempt) {
 		var rows = parseRatesBody(text);
 		setVendoHealthy(true);
 		if (rows.length == 0) {
-			noteRates("none-configured");
 			clearWifiRatesCache();
 			__ratesShown = "";
 			$("#ratesBody").html("<p>No Wi-Fi rates configured on this vendo yet.</p>");
@@ -147,14 +139,12 @@ function loadRates(attempt) {
 		var cached = getWifiRatesCache();
 		if (__ratesShown && cached && cached.host === host && cached.text === canonical) {
 
-			noteRates("unchanged");
 			try { d.resolve(); } catch (e) {}
 			return;
 		}
 		setWifiRatesCache(host, canonical, rows);
 		$("#ratesBody").html(ratesTableHtml(rows));
 		__ratesShown = canonical;
-		noteRates("ok");
 		try { d.resolve(); } catch (e) {}
 	}).fail(function () {
 		if (gen !== __ratesGen) { return; }
@@ -166,7 +156,6 @@ function loadRates(attempt) {
 		}
 		__ratesBusy = false;
 		setVendoHealthy(false);
-		noteRates("error");
 		if (!paintCachedRates(host)) {
 			var label = vendoHostLabel();
 			showRatesError(label ? ("The coin box at " + label + " did not answer.") : "The coin box did not answer.");

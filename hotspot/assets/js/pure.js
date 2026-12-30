@@ -3,8 +3,8 @@ function validateSettings(obj) {
 	if (!obj || typeof obj !== "object" || Array.isArray(obj)) { return ["settings.json must be a JSON object"]; }
 	function wantBool(k) { if (k in obj && typeof obj[k] !== "boolean") { p.push(k + " must be true or false"); } }
 	function wantStr(k) { if (k in obj && typeof obj[k] !== "string") { p.push(k + " must be a string"); } }
-	wantBool("isMultiVendo"); wantBool("showMemberSection"); wantBool("showTrialLogin");
-	wantBool("trialNoExtend"); wantBool("macAsVoucherCode"); wantBool("showConvertVoucher");
+	wantBool("isMultiVendo"); wantBool("showMemberSection");
+	wantBool("macAsVoucherCode");
 	wantStr("brandHeaderHtml"); wantStr("footerSocialUrl"); wantStr("footerSocialLabel");
 	wantStr("footerSocialIcon"); wantStr("currency"); wantStr("vendorIpAddress");
 	if ("multiVendoOption" in obj && [0, 1, 2].indexOf(obj.multiVendoOption) === -1) {

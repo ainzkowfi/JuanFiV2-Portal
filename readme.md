@@ -25,7 +25,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/js/rates.js` | Rates table, cache and loader |
 | `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, FastTrack, vendo reachability and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by, timeouts, FastTrack, vendo reachability and site-id |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
@@ -93,7 +93,7 @@ The e2e suite drives a headless browser over the DevTools protocol using
 Node's built-in WebSocket (Node 22+), so there is nothing to `npm install`.
 It covers boot reveal vs rates paint, the rates cache, the single-reload
 wrong-code path, member typing not being hijacked by the voucher auto-login,
-button press feedback, the diagnostics sheet and the unified history view.
+button press feedback and the member login flow.
 
 ## Session files
 
@@ -207,10 +207,9 @@ changed in another tab, browser or access point, the page reloads into the
 current view. A failed RESUME now shows the login error (for example "In use")
 instead of hiding it behind the paused screen.
 
-The portal also checks the router every few seconds with `/ping.txt` (a tiny marker file) and falls back to fetching its own `/portal.html` when the marker is missing. It checks that the answer is this portal, not a random page.
-If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
-to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
-unlocks by itself when the router answers again.
+Each action checks `/data/site-id.txt` first. If the router does not answer
+with this site's id, the portal shows a "Not connected" message and the action
+does not run. The portal also checks the state once when the page wakes up.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:
@@ -218,25 +217,17 @@ the voucher box and the stored active voucher only ever hold codes the vendo
 generated, and a member who logs out does not come back to their username
 sitting in the voucher field.
 
-Login history is one list for both: successful member logins are recorded as
-tagged entries (with a MEMBER badge) and tapping one fills the member form
-instead of the voucher box. Tapping a voucher code in the history fills the
-voucher box and submits it to log in. The last successful member login
-(username and password) is cached in the browser's local storage for 90 days
-so the member form prefills on the login page, including after a pause or
-closing the tab; the open tab also keeps it in `sessionStorage` for the pause
-handoff. Ticking **Remember member passwords** in the history view additionally
-saves passwords in the device login history, under the same 90-day prune as
-voucher codes (off by default; turning it off scrubs the saved history
-passwords).
+Login history is kept in the background only (no history screen): voucher
+codes and member logins are stored per site id, pruned after 90 days, and used
+for resume checks. History entries never store a member password. The last
+successful member login (username and password) is cached in the browser's
+local storage for 90 days so the member form prefills on the login page,
+including after a pause or closing the tab; the open tab also keeps it in
+`sessionStorage` for the pause handoff.
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints
 when the fetched rates actually changed.
-
-Support diagnostics: tap the footer version/copyright three times to see
-boot timings, the last rates result, site-id scope, session facts and the last
-error, with a COPY button.
 
 ## The vendo and the login page
 

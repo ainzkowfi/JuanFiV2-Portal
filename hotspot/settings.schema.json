@@ -36,10 +36,7 @@
     "footerSocialIcon": { "type": "string" },
     "currency": { "type": "string", "minLength": 1 },
     "showMemberSection": { "type": "boolean" },
-    "showTrialLogin": { "type": "boolean" },
-    "trialNoExtend": { "type": "boolean" },
-    "macAsVoucherCode": { "type": "boolean" },
-    "showConvertVoucher": { "type": "boolean" }
+    "macAsVoucherCode": { "type": "boolean" }
   },
   "allOf": [
     {
