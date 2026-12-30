@@ -146,7 +146,7 @@ with `APPLY true` to remove the listed users. Each run is capped by
 
 A user is deleted only when all of these are true:
 
-- local, enabled, non-dynamic user; not `default` and not a `T-` trial user
+- local, enabled, non-dynamic user; not `default`
 - `limit-uptime` is greater than `0s`
 - used `uptime` is at least `limit-uptime` (no time left)
 - no active `/ip hotspot active` session

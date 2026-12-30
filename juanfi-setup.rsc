@@ -185,12 +185,6 @@
         :if (($hsDir = "") and ([/file find name=($c . "/portal.html")] != "")) do={ :set hsDir $c };
       };
     };
-    :foreach p in=[/ip hotspot profile find] do={
-      :do {
-        :local d [/ip hotspot profile get $p html-directory];
-        :if (($hsDir = "") and ([/file find name=($d . "/portal.html")] != "")) do={ :set hsDir $d };
-      } on-error={};
-    };
     :if ($hsDir = "") do={ :set hsDir "hotspot" };
     :local dataDir ($hsDir . "/data");
     :if ([/file find name=$dataDir] = "") do={

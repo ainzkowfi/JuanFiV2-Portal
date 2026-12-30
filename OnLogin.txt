@@ -31,6 +31,21 @@
 }
 :local jfFile ($HSFilePath . "/data/" . $jfMac . ".txt");
 :local jfPFile ($HSFilePath . "/data/paused-" . $user . ".txt");
+# Create the data folder and the target file when they are missing.
+:local jfMakeFile do={
+  :local jfTarget $1;
+  :if ([/file find name=($HSFilePath . "/data")]="") do={
+    :do { /file print file=($HSFilePath . "/data/.keep") where name="dummyfile" } on-error={};
+    :local jfW 15;
+    :while (($jfW>0) and ([/file find name=($HSFilePath . "/data/.keep")]="")) do={ :set jfW ($jfW-1); :delay 200ms };
+    :do { /file remove ($HSFilePath . "/data/.keep") } on-error={};
+  };
+  :if ([:len [/file find name=$jfTarget]]=0) do={
+    :do { /file print file=$jfTarget where name="dummyfile" } on-error={};
+    :local jfF 50;
+    :while (($jfF>0) and ([:len [/file find name=$jfTarget]]=0)) do={ :set jfF ($jfF-1); :delay 200ms };
+  };
+};
 :local jfEvent ("/ip hotspot active remove [find user=$user];\r\n" . \
   "/ip hotspot cookie remove [find user=$user];\r\n" . \
   "/system scheduler remove [find name=$user];\r\n" . \
@@ -111,17 +126,8 @@
   };
   :set iUserReg [/system scheduler find name=$user];
   :if ($iUserReg!="") do={
-    :if ([/file find name="$HSFilePath/data"]="") do={
-      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-      :local mkWait 15;
-      :while (($mkWait>0) and ([/file find name=("$HSFilePath/data/.keep")]="")) do={ :set mkWait ($mkWait-1); :delay 200ms };
-      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
-    }
     :local iValidUntil [/system scheduler get $iUserReg next-run];
-    :if ([:len [/file find name=$jfFile]]=0) do={
-      /file print file="$jfFile" where name="dummyfile";
-      :local x 50;:while (($x>0) and ([/file find name=$jfFile]="")) do={:set x ($x-1);:delay 200ms};
-    };
+    $jfMakeFile $jfFile;
     :local jfNew ($user . "#" . $iValidUntil);
     :local jfOld "";
     :do { :set jfOld [/file get $jfFile contents] } on-error={};
@@ -134,32 +140,10 @@
 };
 };
 
-:if ($jfLogin = "ok") do={
-  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-    :do {
-      :local jfNm [/file get $jfId name];
-      :if ($jfNm != $jfFile) do={
-        :local jfOther [/file get $jfId contents];
-        :if ([:find $jfOther ($user . "#")]=0) do={
-          :do { /file remove $jfNm; :log debug ("On-Login(" . $user . "): removed stale record [" . $jfNm . "]") } on-error={};
-        };
-      };
-    } on-error={};
-  };
-} else={
+:if ($jfLogin != "ok") do={
   :if ($jfPaused) do={
     :set jfOwn true;
-    :if ([:len [/file find name=$jfFile]]=0) do={
-      :if ([:len [/file find name=$HSFilePath/data]]=0) do={
-        :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-        :local jfDkW 15;
-        :while (($jfDkW>0) and ([:len [/file find name=("$HSFilePath/data/.keep")]]=0)) do={ :set jfDkW ($jfDkW-1); :delay 200ms };
-        :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
-      };
-      :do { /file print file="$jfFile" where name="dummyfile" } on-error={};
-      :local jfPw 50;
-      :while (($jfPw>0) and ([:len [/file find name=$jfFile]]=0)) do={ :set jfPw ($jfPw-1); :delay 200ms };
-    };
+    $jfMakeFile $jfFile;
     :if (([:len $jfPausedUntil]>0) and ([:len $jfPausedUntil]<=8) and ([:find "0123456789" [:pick $jfPausedUntil 0 1]]>=0)) do={
       :do { :set jfPausedSecs [:tonum $jfPausedUntil] } on-error={ :set jfPausedSecs -1 };
     };
@@ -235,23 +219,25 @@
         :log debug ("On-Login(" . $user . "): resumed paused session [none]");
       };
     };
+    # Resume cleanup: remove old records for this code on other MACs.
+    :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
+      :do {
+        :local jfNm [/file get $jfId name];
+        :if (($jfNm != $jfFile) and ($jfNm != $jfPFile)) do={
+          :local jfOther [/file get $jfId contents];
+          :if ([:find $jfOther ($user . "#")]=0) do={
+            :do { /file remove $jfNm; :log debug ("On-Login(" . $user . "): removed stale record [" . $jfNm . "]") } on-error={};
+          };
+        };
+      } on-error={};
+    };
     :do { /file remove $jfPFile } on-error={};
   };
 };
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]!="")) do={
   :if (!$jfOwn) do={
-    :if ([:len [/file find name="$HSFilePath/data"]]=0) do={
-      :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-      :local hWait 15;
-      :while (($hWait>0) and ([:len [/file find name=("$HSFilePath/data/.keep")]]=0)) do={ :set hWait ($hWait-1); :delay 200ms };
-      :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
-    }
-    :if ([:len [/file find name=$jfFile]]=0) do={
-      :do { /file print file="$jfFile" where name="dummyfile" } on-error={};
-      :local hTry 50;
-      :while (($hTry>0) and ([:len [/file find name=$jfFile]]=0)) do={ :set hTry ($hTry-1); :delay 200ms };
-    };
+    $jfMakeFile $jfFile;
     :do { /file set "$jfFile" contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file rebuild failed") };
     :if ([:len [/file find name=$jfFile]]>0) do={ :log debug ("On-Login(" . $user . "): rebuilt session file [" . $jfFile . "]") };
   }
@@ -285,16 +271,7 @@
 }
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]="") and (!$jfOwn)) do={
-  :if ([:len [/file find name="$HSFilePath/data"]]=0) do={
-    :do { /file print file=("$HSFilePath/data/.keep") where name="dummyfile" } on-error={};
-    :local nWait 15;
-    :while (($nWait>0) and ([:len [/file find name=("$HSFilePath/data/.keep")]]=0)) do={ :set nWait ($nWait-1); :delay 200ms };
-    :do { /file remove ("$HSFilePath/data/.keep") } on-error={};
-  }
-  :if ([:len [/file find name=$jfFile]]=0) do={
-    :do { /file print file="$jfFile" where name="dummyfile" } on-error={};
-    :local x 50;:while (($x>0) and ([:len [/file find name=$jfFile]]=0)) do={:set x ($x-1);:delay 200ms};
-  };
+  $jfMakeFile $jfFile;
   :local jfNoneOld "";
   :do { :set jfNoneOld [/file get $jfFile contents] } on-error={};
   :if ($jfNoneOld != ($user . "#none")) do={

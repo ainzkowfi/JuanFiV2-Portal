@@ -394,6 +394,15 @@ function simulatorChecks() {
   check("another code's file is never removed",
     !(otherCodeFile.removeFiles && otherCodeFile.removeFiles.length),
     JSON.stringify(otherCodeFile.removeFiles));
+  const normalLoginOther = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30,
+    fileExists: false,
+    otherFiles: [{ name: "aabbccddeeff.txt", contents: "VC111111#" + sim.formatRosTime(now + 3000000) }],
+    nowMs: now
+  });
+  check("a normal login does not scan or remove another MAC's file",
+    !(normalLoginOther.removeFiles && normalLoginOther.removeFiles.length),
+    JSON.stringify(normalLoginOther.removeFiles));
 
   const pausedNone = sim.onLogin({
     user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,
