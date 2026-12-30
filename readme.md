@@ -26,6 +26,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
 | `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by, timeouts, FastTrack, vendo reachability and site-id |
+| `haplite.rsc` | Full example router setup export (stable build, secrets and vouchers removed). Import with `/import haplite.rsc` on a new router after you upload `hotspot/` and edit the PPPoE placeholder |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
