@@ -164,9 +164,9 @@ function onLogin(input) {
   // from when it started, not from this login.
   const start = Number(input.schedulerStartedAtMs) || now;
 
-  // Files under data/ for other MACs. OnLogin.txt scans all of them for this
-  // code's pause marker, and removes the stale ones once this login has a
-  // normal record for the code.
+  // Files under data/ for other MACs. OnLogin.txt reads only the per-code
+  // pause index (paused-<code>.txt) for another MAC's pause marker. It removes
+  // the stale files once this login resumes a paused code.
   const otherFiles = (Array.isArray(input.otherFiles) ? input.otherFiles : []).map(function (f, i) {
     if (f && typeof f === "object") {
       return { name: String(f.name || ("other-" + i + ".txt")), contents: f.contents == null ? null : String(f.contents) };
@@ -174,7 +174,9 @@ function onLogin(input) {
     return { name: "other-" + i + ".txt", contents: f == null ? null : String(f) };
   });
   let otherPaused = null;
+  const indexName = "paused-" + user + ".txt";
   otherFiles.forEach(function (f) {
+    if (f.name !== indexName) { return; }
     const r = parseRecord(f.contents);
     if (r && r.user === user && r.paused) { otherPaused = r; }
   });

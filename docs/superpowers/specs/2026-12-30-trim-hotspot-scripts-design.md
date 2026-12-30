@@ -38,8 +38,11 @@ the working pause, resume, extension and heal behavior.
   - Move the stale-record cleanup scan into the paused-resume branch, before
     removing `paused-<code>.txt`. The normal login branch no longer scans
     `data/`.
-  - Keep the pause lookup order: `paused-<code>.txt`, then this MAC's file,
-    then the fallback scan of `data/`.
+  - Pause lookup order: `paused-<code>.txt`, then this MAC's file. The
+    fallback scan of `data/` is removed: a legacy marker on another MAC is not
+    scanned, and the index file covers cross-AP resume.
+  - Read this MAC's data file once and reuse the text for the ownership check,
+    the same-MAC pause check and the rewrite checks.
 - `CleanUsers.rsc`: drop the `T-` name guard only.
 - `juanfi-setup.rsc`: remove the `:foreach p in=[/ip hotspot profile find]`
   loop in the site-id keeper script. It still checks `hsprof1` html-directory,

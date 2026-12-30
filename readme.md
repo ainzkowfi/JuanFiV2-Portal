@@ -189,13 +189,15 @@ stored voucher code, so the paused screen shows on every access point even when
 the phone gets a new MAC on each AP. Any browser on that phone then opens the
 paused screen from that marker, even days later. RESUME logs in with the stored
 code and `OnLogin.txt` rebuilds the scheduler for the frozen seconds starting
-now, so the time spent paused is not lost. `OnLogin.txt` scans every data file
-for this code's marker, so a resume on another access point (new MAC) still
-works; it creates the new MAC's data file, points the scheduler cleanup event
+now, so the time spent paused is not lost. `OnLogin.txt` reads only the
+per-code index file (`paused-<code>.txt`) and this MAC's data file, so a resume
+on another access point (new MAC) still works without scanning the whole data
+folder; it creates the new MAC's data file, points the scheduler cleanup event
 at it, and removes the old MAC's record and the per-code index file after the
 new one is written. The old access point then no longer shows a stale paused
 screen. A marker from an older script that holds an absolute valid-until date
-still works: it counts down to that date and the scheduler is left in place.
+still works when it is in this MAC's file or the index file: it counts down to
+that date and the scheduler is left in place.
 EXTEND also works from a live session: the portal logs out, the logout pauses
 the code, and the next login adds the extension sale time to the frozen time
 left. The new expiry is the time left before the extension plus the bought

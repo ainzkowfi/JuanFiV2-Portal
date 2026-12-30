@@ -52,12 +52,14 @@
   ":do {/file remove \"$HSFilePath/data/$jfMac.txt\"} on-error={};\r\n" . \
   ":do {/file remove \"$HSFilePath/data/paused-$user.txt\"} on-error={};\r\n")
 
-:local jfOwn false;
+# Read this MAC's record once. The same text feeds the ownership check,
+# the same-MAC pause check and the rewrite checks below.
+:local jfFileTxt "";
 :if ([:len [/file find name=$jfFile]]>0) do={
-  :do {
-    :if ([:find [/file get $jfFile contents] ($user . "#")]=0) do={ :set jfOwn true };
-  } on-error={};
-}
+  :do { :set jfFileTxt [/file get $jfFile contents] } on-error={};
+};
+:local jfOwn false;
+:if ([:find $jfFileTxt ($user . "#")]=0) do={ :set jfOwn true };
 
 :local jfPaused false;
 :local jfPausedUntil "";
@@ -73,28 +75,10 @@
   } on-error={};
 };
 :if ((!$jfPaused) and ([:len [/file find name=$jfFile]]>0)) do={
-  :do {
-    :local jfRecMac [/file get $jfFile contents];
-    :local jfPreMac ($user . "#paused#");
-    :if ([:find $jfRecMac $jfPreMac]=0) do={
-      :set jfPaused true;
-      :set jfPausedUntil [:pick $jfRecMac [:len $jfPreMac] [:len $jfRecMac]];
-    };
-  } on-error={};
-};
-:if (!$jfPaused) do={
-  :foreach jfId in=[/file find name~("^" . $HSFilePath . "/data/")] do={
-    :do {
-      :local jfNm [/file get $jfId name];
-      :if ($jfNm != $jfPFile) do={
-        :local jfRecNow [/file get $jfId contents];
-        :local jfPre ($user . "#paused#");
-        :if ([:find $jfRecNow $jfPre]=0) do={
-          :set jfPaused true;
-          :set jfPausedUntil [:pick $jfRecNow [:len $jfPre] [:len $jfRecNow]];
-        };
-      };
-    } on-error={};
+  :local jfPreMac ($user . "#paused#");
+  :if ([:find $jfFileTxt $jfPreMac]=0) do={
+    :set jfPaused true;
+    :set jfPausedUntil [:pick $jfFileTxt [:len $jfPreMac] [:len $jfFileTxt]];
   };
 };
 
@@ -129,9 +113,7 @@
     :local iValidUntil [/system scheduler get $iUserReg next-run];
     $jfMakeFile $jfFile;
     :local jfNew ($user . "#" . $iValidUntil);
-    :local jfOld "";
-    :do { :set jfOld [/file get $jfFile contents] } on-error={};
-    :if ($jfOld != $jfNew) do={
+    :if ($jfFileTxt != $jfNew) do={
       :do { /file set "$jfFile" contents=$jfNew } on-error={ :log warning ("On-Login(" . $user . "): session file write failed") };
     };
     :set jfLogin ok;
@@ -203,17 +185,13 @@
         :do { /system scheduler set [find name=$user] on-event=$jfEvent } on-error={ :log warning ("On-Login(" . $user . "): paused scheduler event refresh failed") };
       };
       :local jfPRNew ($user . "#" . [/system scheduler get $user next-run]);
-      :local jfPROld "";
-      :do { :set jfPROld [/file get $jfFile contents] } on-error={};
-      :if ($jfPROld != $jfPRNew) do={
+      :if ($jfFileTxt != $jfPRNew) do={
         :do { /file set "$jfFile" contents=$jfPRNew } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
       };
       :log debug ("On-Login(" . $user . "): resumed paused session");
     } else={
       :if ($jfPausedSecs<0) do={
-        :local jfPROld "";
-        :do { :set jfPROld [/file get $jfFile contents] } on-error={};
-        :if ($jfPROld != ($user . "#none")) do={
+        :if ($jfFileTxt != ($user . "#none")) do={
           :do { /file set "$jfFile" contents=($user . "#none") } on-error={ :log warning ("On-Login(" . $user . "): paused record rewrite failed") };
         };
         :log debug ("On-Login(" . $user . "): resumed paused session [none]");
@@ -245,7 +223,7 @@
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]="") and ([:len [/file find name=$jfFile]]>0) and (!$jfPaused)) do={
   :do {
-    :local jfRecTxt [/file get "$jfFile" contents];
+    :local jfRecTxt $jfFileTxt;
     :local jfH [:find $jfRecTxt "#"];
     :local jfU [:pick $jfRecTxt 0 $jfH];
     :local jfV [:pick $jfRecTxt ($jfH+1) [:len $jfRecTxt]];
@@ -272,9 +250,7 @@
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]="") and (!$jfOwn)) do={
   $jfMakeFile $jfFile;
-  :local jfNoneOld "";
-  :do { :set jfNoneOld [/file get $jfFile contents] } on-error={};
-  :if ($jfNoneOld != ($user . "#none")) do={
+  :if ($jfFileTxt != ($user . "#none")) do={
     /file set "$jfFile" contents=($user . "#none");
   };
   :log debug ("On-Login(" . $user . "): no-scheduler session file [" . $jfFile . "] valid=[none]");
