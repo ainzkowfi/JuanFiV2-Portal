@@ -1093,8 +1093,13 @@ function resumeSession() {
 
 function statusRecordIsOrphan(str, fv) {
 	try {
-		if (isMemberUser(fv)) { return true; }
-		var m = parsePauseMarker(str);
+		var s = String(str == null ? "" : str).trim();
+		// An empty body, "not found" or a router error page is a failed read,
+		// not proof that the record is stale. Members have no voucher record
+		// to be orphaned: their file is "<member>#none".
+		if (!s || s.length > 300 || s.indexOf("<") >= 0 || s === "not found") { return false; }
+		if (isMemberUser(fv)) { return false; }
+		var m = parsePauseMarker(s);
 		if (m) {
 			// A frozen marker has no clock deadline; the router keeps it until
 			// RESUME. Only a legacy absolute-until marker can clock-expire.
@@ -1102,11 +1107,21 @@ function statusRecordIsOrphan(str, fv) {
 			if (!m.noExpiry && (!m.validUntil || m.validUntil.getTime() < new Date().getTime())) { return true; }
 			return false;
 		}
-		var hash = String(str || "").lastIndexOf("#");
-		var raw = hash < 0 ? "" : String(str).slice(hash + 1).trim();
+		var hash = s.lastIndexOf("#");
+		var raw = hash < 0 ? "" : s.slice(hash + 1).trim();
 		if (raw === "none") { return false; }
 		var t = hash < 0 ? null : parseValidity(raw);
-		if (t == null || t.getTime() < new Date().getTime()) { return true; }
+		if (t == null) { return true; }
+		if (t.getTime() < new Date().getTime()) {
+			// A past record with a live router session is usually a phone
+			// clock ahead of the router; do not wipe a live session for it.
+			try {
+				var st = String(window.sessiontime == null ? "" : window.sessiontime).trim();
+				var secs = parseInt(st, 10);
+				if (isFinite(secs) && secs > 0) { return false; }
+			} catch (eSt) {}
+			return true;
+		}
 		return false;
 	} catch (e) { return false; }
 }
@@ -1132,7 +1147,6 @@ function validateStatusVoucher() {
 			if (statusRecordIsOrphan(str, fv)) {
 				removeActiveVoucher();
 				dropStaleValidityFor(voucher || fv);
-				renderExpiration("-");
 			}
 		} catch (e) {}
 		d.resolve();
@@ -1143,75 +1157,48 @@ function validateStatusVoucher() {
 
 function showValidity() {
 	var d = $.Deferred();
+	// One fallback path for status expiry: router session time first, then the
+	// cached answer. Only a page with no usable data at all shows a dash.
+	var fallback = function () {
+		if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); }
+		else { renderExpiration("-"); d.resolve(); }
+	};
 	$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT })
 		.done(function (data) {
-
-			if (String(data == null ? "" : data).length > 300) {
-				if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); }
+			var str = String(data == null ? "" : data).trim();
+			// Empty body, "not found" or a router error page is not a record.
+			if (str === "" || str === "not found" || str.length > 300 || str.indexOf("<") >= 0) {
+				fallback();
 				return;
 			}
-		var str = String(data);
-		if (!str.trim()) {
-			removeActiveVoucher();
-			dropStaleValidityFor(voucher);
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-		if (isStaleDataRecord(str, voucher)) {
-			dropStaleValidityFor(voucher);
-			removeActiveVoucher();
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-		var hash = str.lastIndexOf("#");
-		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
-		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
-
-		if (hash >= 0 && str.slice(hash + 1).trim() === "none" && (!voucher || fileVoucher === voucher)) {
-			try { setVouchValue(voucher, "validity", "none"); } catch (e4) {}
-			renderExpiration("No expiry");
-			d.resolve();
-			return;
-		}
-		if (t == null) {
-
-			if (renderValidityFromSession()) { d.resolve(); return; }
-			renderExpiration("No expiry");
-			d.resolve();
-			return;
-		}
-
-		var ours = (!fileVoucher || !voucher || fileVoucher === voucher);
-		if (!ours || t.getTime() < new Date().getTime()) {
-			// The data file no longer belongs to this code. Drop the cached
-			// validity so it cannot paint a countdown that the router does not have.
-			dropStaleValidityFor(voucher);
-			removeActiveVoucher();
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-
-		var finalT = t;
-		try {
-			var rawSt = String(window.sessiontime == null ? "" : window.sessiontime).trim();
-			var secsSt = parseInt(rawSt, 10);
-			if (isFinite(secsSt) && secsSt > 0) {
-				var sessExp = Date.now() + secsSt * 1000;
-				if (sessExp < t.getTime()) {
-					finalT = new Date(sessExp);
-					try { setVouchValue(voucher, "validity", String(sessExp)); } catch (e2) {}
-				}
+			// A pause marker is not an expiry record; the paused view owns it.
+			if (parsePauseMarker(str)) { fallback(); return; }
+			var hash = str.lastIndexOf("#");
+			var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
+			var raw = hash < 0 ? "" : str.slice(hash + 1).trim();
+			var curCode = voucher || String(window.__memberName || "");
+			var ours = (!curCode || !fileVoucher || fileVoucher.toLowerCase() === String(curCode).toLowerCase());
+			if (ours && raw === "none") {
+				try { setVouchValue(voucher, "validity", "none"); } catch (e4) {}
+				renderExpiration("No expiry");
+				d.resolve();
+				return;
 			}
-		} catch (e) {}
-		renderExpiration(formatExpiryLeft(finalT));
-		d.resolve();
+			var t = (ours && hash >= 0) ? parseValidity(raw) : null;
+			if (t != null && t.getTime() > new Date().getTime()) {
+				// The router record is the expiry. Show it as the clock time
+				// (today) or the date, never as the remaining-time number.
+				try { setVouchValue(voucher, "validity", String(t.getTime())); } catch (e5) {}
+				renderExpiration(expiryShortText(t));
+				d.resolve();
+				return;
+			}
+			// Missing, foreign or past record: the router session time is the
+			// only live truth left. (A past record with a live session is
+			// usually a phone clock ahead of the router.)
+			fallback();
 		})
-		.fail(function () {
-
-			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); } });
+		.fail(function () { fallback(); });
 	return d.promise();
 }
 

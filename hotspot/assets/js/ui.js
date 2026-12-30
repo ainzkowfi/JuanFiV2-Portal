@@ -868,49 +868,43 @@ function formatExpiryLeft(t) {
 	return days + (days == 1 ? " day left" : " days left");
 }
 
+// Router session time left, used only when the data record has no usable
+// expiry. A literal "$(..." placeholder means the router sent no countdown
+// (an unlimited hotspot does this); "0" means the same. Both show No expiry.
 function renderValidityFromSession() {
 	try {
 		if (typeof STATE !== 'undefined' && STATE !== "status") { return false; }
 	} catch (e) { return false; }
 	var raw = "";
 	try { raw = (window.sessiontime == null) ? "" : String(window.sessiontime).trim(); } catch (e) { return false; }
+	if (raw.indexOf("$(") >= 0) { raw = "0"; }
 	if (raw === "") { return false; }
 	var secs = parseInt(raw, 10);
-
-	if (raw === "0" || secs === 0) {
+	if (!isFinite(secs) || secs < 0) { return false; }
+	if (secs === 0) {
 		try { setVouchValue(voucher, "validity", "none"); } catch (e2) {}
 		renderExpiration("No expiry");
 		return true;
 	}
-	if (!isFinite(secs) || secs < 0) { return false; }
 	var t = new Date(new Date().getTime() + secs * 1000);
 	try { setVouchValue(voucher, "validity", String(t.getTime())); } catch (e3) {}
-	renderExpiration(formatExpiryLeft(t));
+	renderExpiration(expiryShortText(t));
 	return true;
 }
 
 function fallbackValidity() {
 	var validity = getVouchValue(voucher, "validity");
-
 	if (validity === "none") { renderExpiration("No expiry"); return true; }
-	if (validity != null) {
+	if (validity != null && validity !== "") {
 		var t = new Date(parseInt(validity, 10));
 		if (!isFinite(t.getTime())) {
 			removeVouchValue(voucher, "validity");
 			removeVouchValue(voucher, "tempValidity");
-			renderExpiration("-");
 			return false;
 		}
-		if (t.getTime() < new Date().getTime()) {
-			removeVouchValue(voucher, "validity");
-			removeVouchValue(voucher, "tempValidity");
-			renderExpiration("-");
-			return false;
-		}
-		renderExpiration(formatExpiryLeft(t));
+		renderExpiration(expiryShortText(t));
 		return true;
 	}
-	renderExpiration("-");
 	return false;
 }
 

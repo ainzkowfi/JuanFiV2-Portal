@@ -116,9 +116,11 @@ purchase or extension), never from `limit-uptime`. `limit-uptime` is used only
 as a yes/no gate, so no expiry is ever built from the time left on the user, and
 deleting a record cannot restart a countdown or hand out free time.
 
-A missing file never shows as a dash either: the status page falls back to the
-router's remaining session time (and says `No expiry` for an unlimited
-session), persisting that answer for the next reload.
+The status page Expiry line shows the router expiry as a short clock time
+(`10:45 PM`) when it is today, or a short date (`Dec 31`) on another day. An
+unlimited session shows `No expiry`. A missing or unreadable file does not show
+as a dash while the session is live: the page falls back to the router's
+remaining session time, persisting that answer for the next reload.
 
 The hotspot serves every file in the html directory to any connected device,
 logged in or not, so `/data/<mac>.txt` is readable pre-login: a phone can fetch
@@ -126,7 +128,7 @@ a neighbour's record. There is no way to close that from the portal -- the
 portal itself has to read the file before the customer is online, and the file
 name has to be derivable from the phone's own MAC. What it exposes is therefore
 kept to what the customer already holds: with `macAsVoucherCode` the code *is*
-the MAC, and the expiry is the same number the status page shows them. A site
+the MAC, and the expiry is the same deadline the status page shows them. A site
 that hands out random codes should not rely on this folder staying secret;
 treat a code in `data/` as known to anyone on the Wi-Fi.
 

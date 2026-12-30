@@ -122,6 +122,24 @@ function parsedDate(ms) {
 	return (d instanceof Date && isFinite(d.getTime())) ? d : null;
 }
 
+var EXPIRY_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Short expiry text for the narrow status meta row: at most two words.
+// Same day -> "10:45 PM"; another day -> "Dec 31"; past -> "Expired".
+function expiryShortText(t, now) {
+	var T = (t instanceof Date) ? t : new Date(t);
+	if (!isFinite(T.getTime())) { return "-"; }
+	var N = now ? ((now instanceof Date) ? now : new Date(now)) : new Date();
+	if (T.getTime() - N.getTime() <= 0) { return "Expired"; }
+	if (T.getFullYear() === N.getFullYear() && T.getMonth() === N.getMonth() && T.getDate() === N.getDate()) {
+		var h = T.getHours(), m = T.getMinutes();
+		var ap = (h < 12) ? "AM" : "PM";
+		var h12 = h % 12;
+		if (h12 === 0) { h12 = 12; }
+		return h12 + ":" + (m < 10 ? "0" : "") + m + " " + ap;
+	}
+	return EXPIRY_MONTHS[T.getMonth()] + " " + T.getDate();
+}
+
 function isRouterPortalHtml(html) {
 	var s = String(html == null ? "" : html);
 	if (s.indexOf("IAMNOTLOGINSTRINGPLEASEDONTREMOVE") >= 0) { return true; }
