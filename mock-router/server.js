@@ -63,14 +63,14 @@ function defaultState() {
       { name: "P20", price: 20, time: 140, expiry: 2880 }
     ],
     // code -> minutes of validity. AUTO_USER creates these on first login.
-    // The comment ("1d#5#0#NETBRO") is what OnLogin.rsc reads for the purchased
+    // The comment ("1d#5#0#NETBRO") is what OnLogin.txt reads for the purchased
     // time and the extension flag; only a live comment may start or extend a
     // countdown, and the first login consumes it.
     users: {
       "VC123456": { minutes: 60, comment: "60m#5#0#MOCK" },
       "VC654321": { minutes: 240, comment: "240m#20#0#MOCK" }
     },
-    // code -> { intervalMin, startedAt }: the validity scheduler OnLogin.rsc
+    // code -> { intervalMin, startedAt }: the validity scheduler OnLogin.txt
     // creates. Persisted so a mock restart does not forget a live expiry.
     schedulers: {},
     slot: null
@@ -274,7 +274,7 @@ function liveSession(mac) {
   return s;
 }
 
-// What the router does when limit-uptime runs out: OnLogout.rsc reschedules
+// What the router does when limit-uptime runs out: OnLogout.txt reschedules
 // the validity scheduler 5s out and its on-event removes the session file.
 // The mock skips the 5s wait and removes the file at once.
 function expireSession(mac, s) {
@@ -296,7 +296,7 @@ function ensureDataDir() {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); } catch (e) {}
 }
 
-// Write the exact text OnLogin.rsc would have written, not a reconstruction.
+// Write the exact text OnLogin.txt would have written, not a reconstruction.
 function writeDataFile(mac, contents) {
   ensureDataDir();
   try { fs.writeFileSync(dataFile(mac), contents); } catch (e) {}
@@ -472,13 +472,13 @@ const server = http.createServer(function (req, res) {
   }
   if (p === "/mock/deletefile") {
     // Simulate deleting data/<mac>.txt by hand. The scheduler stays, which is
-    // exactly the state the heal branch in OnLogin.rsc is there for.
+    // exactly the state the heal branch in OnLogin.txt is there for.
     removeDataFile(mac);
     return text(res, "deleted " + macNoColon(mac) + ".txt");
   }
   if (p === "/mock/deletescheduler") {
     // Simulate deleting a validity scheduler by hand. The session file stays,
-    // which is exactly the state the rebuild branch in OnLogin.rsc is for.
+    // which is exactly the state the rebuild branch in OnLogin.txt is for.
     const who = u.searchParams.get("user") ||
       (sessions.get(mac) ? sessions.get(mac).user : "");
     const gone = !!(who && state.schedulers[who]);
@@ -629,11 +629,11 @@ const server = http.createServer(function (req, res) {
       const parsed = parseInt(rec.minutes, 10);
       const limitMin = isFinite(parsed) ? parsed : DEFAULT_MINUTES;
       const comment = routeros.parseComment(rec.comment);
-      // OnLogin.rsc blanks the comment before it branches, so a sale is never
+      // OnLogin.txt blanks the comment before it branches, so a sale is never
       // counted twice and a wiped code cannot restart from limit-uptime.
       if (rec.comment) { rec.comment = ""; saveState(); }
       const hasScheduler = !!state.schedulers[code];
-      // Run the same branch OnLogin.rsc would: the file contents, whether a
+      // Run the same branch OnLogin.txt would: the file contents, whether a
       // scheduler is created, and how much time the code is credited with.
       const currentFile = macNoColon(mac) + ".txt";
       const sim = routeros.onLogin({
@@ -649,7 +649,7 @@ const server = http.createServer(function (req, res) {
         nowMs: Date.now()
       });
       if (sim.scheduler) {
-        // An extension keeps the original start-date, as OnLogin.rsc does.
+        // An extension keeps the original start-date, as OnLogin.txt does.
         state.schedulers[code] = {
           intervalMin: sim.scheduler.intervalMin,
           startedAt: sim.scheduler.create
@@ -672,7 +672,7 @@ const server = http.createServer(function (req, res) {
         ? sch.startedAt + sch.intervalMin * 60000
         : Infinity;
       sessions.set(mac, { user: code, startedAt: Date.now(), expiresAt: expiresAt });
-      // New login wins (OnLogin.rsc): the same code on another device drops
+      // New login wins (OnLogin.txt): the same code on another device drops
       // the older session instead of leaving two running. shared-users=2 in
       // juanfi-setup.rsc is what lets this login happen on a real router.
       for (const [otherMac, other] of sessions) {

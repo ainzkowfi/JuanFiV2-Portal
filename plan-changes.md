@@ -5,8 +5,8 @@
 Cut the CPU and flash cost of the RouterOS scripts on the router (hAP lite, RouterOS v6).
 
 Scope:
-- `OnLogin.rsc`
-- `OnLogout.rsc`
+- `OnLogin.txt`
+- `OnLogout.txt`
 - `juanfi-setup.rsc` (site-id scheduler)
 - `CleanUsers.rsc` (manual, low priority)
 
@@ -24,24 +24,24 @@ The cost grows with the number of data files and vouchers. It repeats on every l
 ## Findings
 
 ### 1. OnLogin scans the whole data folder on every login
-- `OnLogin.rsc:85` reads every file under `data/` to find `code#paused#`.
-- `OnLogin.rsc:204` reads every file again to find stale records for the same code. It runs on the normal login path (`$jfCurOk`, `OnLogin.rsc:194`).
+- `OnLogin.txt:85` reads every file under `data/` to find `code#paused#`.
+- `OnLogin.txt:204` reads every file again to find stale records for the same code. It runs on the normal login path (`$jfCurOk`, `OnLogin.txt:194`).
 - Result: two full folder scans and many file reads per login.
 
 ### 2. Scheduler lookup repeats 7 times per login
-- `OnLogin.rsc:23, 60, 102, 125, 135, 152, 179` each call `/system scheduler find name=$user`.
+- `OnLogin.txt:23, 60, 102, 125, 135, 152, 179` each call `/system scheduler find name=$user`.
 - The result from line 23 (`$iUserReg`) is not reused.
 
 ### 3. OnLogout scans the whole data folder on every pause/logout/timeout
-- `OnLogout.rsc:23` loops over `data/` and reads every file (`:29`) to find one starting with `$user#`.
+- `OnLogout.txt:23` loops over `data/` and reads every file (`:29`) to find one starting with `$user#`.
 - Idle and keepalive timeouts also trigger this.
 - RouterOS on-logout provides `$"mac-address"`, so the script can target `data/<mac>.txt` directly.
 
 ### 4. Fixed 1s delay and long polling on file creation
-- `OnLogin.rsc:69` waits 1s unconditionally after `/file print`, then polls up to 10x1s (`:70`).
-- `OnLogin.rsc:68` calls `/file print` even when the file already exists.
-- `OnLogout.rsc:47` polls up to 10x1s for `paused-<code>.txt`.
-- `OnLogin.rsc:58, 64, 100, 140, 144, 146, 183, 187, 188` and `OnLogout.rsc:47` use 1s steps.
+- `OnLogin.txt:69` waits 1s unconditionally after `/file print`, then polls up to 10x1s (`:70`).
+- `OnLogin.txt:68` calls `/file print` even when the file already exists.
+- `OnLogout.txt:47` polls up to 10x1s for `paused-<code>.txt`.
+- `OnLogin.txt:58, 64, 100, 140, 144, 146, 183, 187, 188` and `OnLogout.txt:47` use 1s steps.
 
 ### 5. Site-id scheduler runs every 5 minutes and does discovery first
 - `juanfi-setup.rsc:232` runs `juanfi-site-id` every 5m. The script first loops all hotspot profiles and runs `/file find <dir>/portal.html` per profile (`juanfi-setup.rsc:198`), then checks the file. It does this even when the file exists.
@@ -50,10 +50,10 @@ The cost grows with the number of data files and vouchers. It repeats on every l
 ### 6. Unneeded flash writes
 - OnLogin rewrites the data file even when the text is unchanged.
 - OnLogout rewrites the paused file and the index file even when they are already correct.
-- OnLogin paused resume resets the scheduler `on-event` every time (`OnLogin.rsc:128`).
+- OnLogin paused resume resets the scheduler `on-event` every time (`OnLogin.txt:128`).
 
 ### 7. Logging on every event
-- `OnLogin.rsc:72` logs one `info` line per new/extension login.
+- `OnLogin.txt:72` logs one `info` line per new/extension login.
 - OnLogout logs 2-3 `info` lines per pause.
 - On a disk-logging router, each line is a flash write.
 
@@ -66,11 +66,11 @@ The cost grows with the number of data files and vouchers. It repeats on every l
 1. **Use the `paused-<code>.txt` index directly in OnLogin.**
    - OnLogout already writes `data/paused-<user>.txt`.
    - Check that one file and read only it.
-   - Remove the `OnLogin.rsc:85` full scan.
+   - Remove the `OnLogin.txt:85` full scan.
    - Keep a fallback scan only when the index file is missing.
 
 2. **Gate the stale-record cleanup on an actual pause resume.**
-   - Wrap the `OnLogin.rsc:204` loop in `:if ($jfPaused) do={ ... }`.
+   - Wrap the `OnLogin.txt:204` loop in `:if ($jfPaused) do={ ... }`.
    - Removes the second full scan from every normal login.
 
 3. **In OnLogout, target the MAC file directly.**
@@ -85,8 +85,8 @@ The cost grows with the number of data files and vouchers. It repeats on every l
 
 5. **Shorten the wait loops.**
    - Use `:delay 100ms` or `200ms` and break when the file appears.
-   - Replace the fixed 1s delay at `OnLogin.rsc:69` with a short poll.
-   - Check the file exists before `/file print` at `OnLogin.rsc:68`.
+   - Replace the fixed 1s delay at `OnLogin.txt:69` with a short poll.
+   - Check the file exists before `/file print` at `OnLogin.txt:68`.
 
 6. **Write only when the value changes.**
    - Compare current contents before `/file set`.
@@ -104,7 +104,7 @@ The cost grows with the number of data files and vouchers. It repeats on every l
 
 ## Tests to update
 
-- `mock-router/routeros-sim.js` models `OnLogin.rsc` and `OnLogout.rsc` decisions. Keep it in step.
+- `mock-router/routeros-sim.js` models `OnLogin.txt` and `OnLogout.txt` decisions. Keep it in step.
 - `mock-router/test.js` and `mock-router/unit-test.js` must still pass.
 - Add cases for: index-based pause lookup, stale cleanup only on resume, direct MAC file target.
 

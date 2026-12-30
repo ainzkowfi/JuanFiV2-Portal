@@ -128,7 +128,7 @@ function waitForServer(child) {
 /* ------------------------------------------------------- simulator checks */
 
 function simulatorChecks() {
-  console.log("\nRouterOS session rules (OnLogin.rsc / OnLogout.rsc)");
+  console.log("\nRouterOS session rules (OnLogin.txt / OnLogout.txt)");
 
   const now = Date.UTC(2026, 10, 30, 1, 0, 0);
 
@@ -539,7 +539,7 @@ async function scenarios() {
   eq("reusing a code does not add a user", usersAfter, usersBefore);
 
   // New login wins: the same code from a second device takes the voucher over
-  // instead of both running. OnLogin.rsc drops the older session.
+  // instead of both running. OnLogin.txt drops the older session.
   const firstDevice = jar.jf_mac;
   delete jar.jf_mac;
   await request("GET", "/login");
@@ -619,7 +619,7 @@ async function scenarios() {
   check("the folded-in code is gone", !converted.users[source]);
 
   // A Winbox-style code: limit-uptime but no comment, no scheduler yet.
-  // A fresh browser is required because OnLogin.rsc leaves an existing
+  // A fresh browser is required because OnLogin.txt leaves an existing
   // data/<mac>.txt alone, exactly as the router would for a phone that is
   // still holding a session file from the previous code.
   delete jar.jf_mac;

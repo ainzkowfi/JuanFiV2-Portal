@@ -1,6 +1,6 @@
 "use strict";
 
-// A dependency-free model of the parts of OnLogin.rsc and OnLogout.rsc that
+// A dependency-free model of the parts of OnLogin.txt and OnLogout.txt that
 // decide what happens to a voucher. It does not run RouterOS and it does not
 // talk to the mock server: it takes the facts the router would have and
 // returns the session file contents and scheduler change the real scripts
@@ -12,7 +12,7 @@
 // in one testable place lets mock-router/test.js check the portal against the
 // same contract the router will enforce.
 //
-// Keep this in step with OnLogin.rsc / OnLogout.rsc. If the scripts change,
+// Keep this in step with OnLogin.txt / OnLogout.txt. If the scripts change,
 // change this file and the tests fail until the portal is ready for it.
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun",
@@ -31,7 +31,7 @@ function formatRosTime(ms) {
 }
 
 // RouterOS uptime text ("1d", "2h", "30m", "45s", "01:30:00") to minutes.
-// The voucher comment carries its uptime in this form, and OnLogin.rsc reads
+// The voucher comment carries its uptime in this form, and OnLogin.txt reads
 // it with :totime.
 function parseUptime(value) {
   const s = String(value == null ? "" : value).trim().toLowerCase();
@@ -113,7 +113,7 @@ function parseRecord(text) {
   return i < 0 ? { user: s, value: "" } : { user: s.slice(0, i), value: s.slice(i + 1) };
 }
 
-// Split the JuanFi user comment ("1d#5#0#VENDONAME") the way OnLogin.rsc
+// Split the JuanFi user comment ("1d#5#0#VENDONAME") the way OnLogin.txt
 // does with :toarray. Missing or malformed comments are treated as absent so
 // the caller can fall back to the profile's own values.
 function parseComment(comment) {
@@ -128,7 +128,7 @@ function parseComment(comment) {
   };
 }
 
-// ---- OnLogin.rsc ---------------------------------------------------------
+// ---- OnLogin.txt ---------------------------------------------------------
 //
 // input:
 //   user                 voucher/code or member username
@@ -164,7 +164,7 @@ function onLogin(input) {
   // from when it started, not from this login.
   const start = Number(input.schedulerStartedAtMs) || now;
 
-  // Files under data/ for other MACs. OnLogin.rsc reads only the per-code
+  // Files under data/ for other MACs. OnLogin.txt reads only the per-code
   // pause index (paused-<code>.txt) for another MAC's pause marker. It removes
   // the stale files once this login resumes a paused code.
   const otherFiles = (Array.isArray(input.otherFiles) ? input.otherFiles : []).map(function (f, i) {
@@ -183,7 +183,7 @@ function onLogin(input) {
   const paused = (record && record.user === user && record.paused) ? record : otherPaused;
 
   const out = { contents: null, scheduler: null, reason: "" };
-  // OnLogin.rsc removes old records for this code on other MACs only when a
+  // OnLogin.txt removes old records for this code on other MACs only when a
   // paused code resumes. A normal purchase login leaves other files alone.
   const finish = function (resumed) {
     if (resumed && out.contents) {
@@ -223,7 +223,7 @@ function onLogin(input) {
     return finish();
   }
 
-  // Paused record: OnLogin.rsc puts the normal record back.
+  // Paused record: OnLogin.txt puts the normal record back.
   // Frozen marker (seconds left): OnLogout removed the scheduler, so rebuild
   // it for that time starting now. The time spent paused is not lost.
   // Legacy marker (absolute valid-until): keep the old behaviour.
@@ -265,7 +265,7 @@ function onLogin(input) {
     return finish(true);
   }
 
-  // Heal: a live scheduler but no session file. OnLogin.rsc rebuilds the
+  // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the
   // record from the scheduler's next-run without adding time, so a file
   // deleted by hand comes back on the next login instead of staying gone.
   if (hasScheduler && !fileExists) {
@@ -277,7 +277,7 @@ function onLogin(input) {
     }
   }
 
-  // Rebuild: the record outlived a manually deleted scheduler. OnLogin.rsc
+  // Rebuild: the record outlived a manually deleted scheduler. OnLogin.txt
   // puts a one-shot scheduler back on the date the record names, so the code
   // still expires when it was sold to expire instead of never expiring. A file
   // naming another code is a neighbour's leftover and proves nothing.
@@ -293,7 +293,7 @@ function onLogin(input) {
   // Second branch: no scheduler and no record at all -- a Winbox made code, an
   // unlimited account (limit-uptime=0s), or a session whose scheduler and file
   // were both deleted and whose sale comment the first login already consumed.
-  // OnLogin.rsc records "none" and creates no scheduler, so nothing restarts a
+  // OnLogin.txt records "none" and creates no scheduler, so nothing restarts a
   // countdown from limit-uptime and OnLogout has a file to mark on pause.
   if (!hasScheduler && !fileExists) {
     out.contents = user + "#none";
@@ -305,7 +305,7 @@ function onLogin(input) {
   return finish();
 }
 
-// ---- OnLogout.rsc --------------------------------------------------------
+// ---- OnLogout.txt --------------------------------------------------------
 //
 // "session timeout" nudges the scheduler 5s out. "user request" (RouterOS's
 // real cause when the customer clicks logout; older builds say "user logout")

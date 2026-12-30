@@ -7,11 +7,11 @@
 **Spec:** `docs/superpowers/specs/2026-12-30-trim-hotspot-scripts-design.md`
 
 ## Constraints
-- `OnLogout.rsc` stays as is.
+- `OnLogout.txt` stays as is.
 - Keep `node mock-router/unit-test.js` and `node mock-router/test.js` green.
 
 ## Tasks
-- [ ] `OnLogin.rsc`: add `jfMakeFile` helper, replace 4 file-creation blocks, move stale cleanup scan into paused branch, remove scan from normal login.
+- [ ] `OnLogin.txt`: add `jfMakeFile` helper, replace 4 file-creation blocks, move stale cleanup scan into paused branch, remove scan from normal login.
 - [ ] `CleanUsers.rsc`: remove `T-` guard.
 - [ ] `juanfi-setup.rsc`: remove the profile loop in the site-id script.
 - [ ] `mock-router/routeros-sim.js`: emit `removeFiles` only on resume paths.

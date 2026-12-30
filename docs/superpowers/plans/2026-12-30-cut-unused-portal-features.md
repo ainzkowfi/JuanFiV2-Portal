@@ -13,7 +13,7 @@
 ## Global Constraints
 - Keep `touch-action: manipulation` on `html, body`.
 - Keep unknown keys in `settings.json` harmless (`validateSettings` checks known keys only).
-- Keep `OnLogin.rsc` and `OnLogout.rsc` unchanged.
+- Keep `OnLogin.txt` and `OnLogout.txt` unchanged.
 - `mock-router/server.js`, `mock-router/routeros-sim.js`, `mock-router/test.js`, `mock-router/unit-test.js` stay green and are not changed.
 
 ## Review Focus

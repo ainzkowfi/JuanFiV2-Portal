@@ -8,7 +8,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 
 - Custom hotspot pages: `login.html`, `alogin.html`, `rlogin.html`, `logout.html`, `status.html`, `redirect.html`, `error.html`
 - JuanFi setup script: `juanfi-setup.rsc`
-- Login/logout event scripts: `OnLogin.rsc`, `OnLogout.rsc`
+- Login/logout event scripts: `OnLogin.txt`, `OnLogout.txt`
 - Config files: `api.json`, `settings.json`
 - Assets and favicon for a branded portal
 
@@ -26,7 +26,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
 | `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by, timeouts, FastTrack, vendo reachability and site-id |
-| `OnLogin.rsc` / `OnLogout.rsc` | Scripts to paste into the hotspot profile as on-login / on-logout |
+| `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
 | `mock-router/test.js` | HTTP-level regression suite against the mock hotspot |
@@ -43,7 +43,7 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
    thing it does is `/export file=jf-backup-before-setup`, so a wrong import can
    be undone with `/import jf-backup-before-setup.rsc` (passwords are masked in
    an export, so keep the admin password somewhere else too).
-4. Paste the contents of `OnLogin.rsc` into the hotspot profile's `on-login` and `OnLogout.rsc` into its `on-logout` (Winbox: IP → Hotspot → Server Profiles → `hsprof1`).
+4. Paste the contents of `OnLogin.txt` into the hotspot profile's `on-login` and `OnLogout.txt` into its `on-logout` (Winbox: IP → Hotspot → Server Profiles → `hsprof1`).
 5. Set your hotspot to use the custom HTML directory.
 6. Connect to your hotspot SSID and test the portal.
 
@@ -107,7 +107,7 @@ line read. It and the validity scheduler back each other up:
 | both | writes `code#none` and creates nothing |
 
 An unlimited account (`limit-uptime=0s`) also gets `code#none` and no
-scheduler on its first login. That file is what lets `OnLogout.rsc` write
+scheduler on its first login. That file is what lets `OnLogout.txt` write
 `code#paused#none` on PAUSE, so the paused screen works for unlimited accounts
 too and shows **No expiry**.
 
@@ -132,7 +132,7 @@ the MAC, and the expiry is the same deadline the status page shows them. A site
 that hands out random codes should not rely on this folder staying secret;
 treat a code in `data/` as known to anyone on the Wi-Fi.
 
-> The file and scheduler rules live in `OnLogin.rsc`, so the updated file has to
+> The file and scheduler rules live in `OnLogin.txt`, so the updated file has to
 > be pasted into the hotspot profile again — `juanfi-setup.rsc` does not
 > overwrite it.
 
@@ -175,23 +175,23 @@ splitting the remaining time across two phones. PAUSE on the status page ends
 the session, so the code is free for the next device.
 
 PAUSE ends the router session and freezes the time left. RouterOS reports a
-customer logout with `$cause = "user request"` (`OnLogout.rsc` also accepts
-the older `"user logout"` spelling). `OnLogout.rsc` writes the same pause
+customer logout with `$cause = "user request"` (`OnLogout.txt` also accepts
+the older `"user logout"` spelling). `OnLogout.txt` writes the same pause
 marker when RouterOS logs the phone out with cause `"idle timeout"` or
 `"keepalive timeout"`, so a hotspot profile that uses those timeouts pauses
 the code automatically instead of losing time. Other causes (such as
-`"session timeout"` or `"admin reset"`) do not pause. `OnLogout.rsc` finds the
+`"session timeout"` or `"admin reset"`) do not pause. `OnLogout.txt` finds the
 record whose content starts with `<code>#`, works out the seconds between now
 and the validity scheduler's next-run, removes that scheduler, and rewrites
 the record to `<code>#paused#<seconds>` (or `<code>#paused#none` for an
 unlimited account). The code cannot expire while it is paused, and the paused
-screen shows the frozen time left without ticking. `OnLogout.rsc` also writes
+screen shows the frozen time left without ticking. `OnLogout.txt` also writes
 `data/paused-<code>.txt` (index file). The browser reads that file by the
 stored voucher code, so the paused screen shows on every access point even when
 the phone gets a new MAC on each AP. Any browser on that phone then opens the
 paused screen from that marker, even days later. RESUME logs in with the stored
-code and `OnLogin.rsc` rebuilds the scheduler for the frozen seconds starting
-now, so the time spent paused is not lost. `OnLogin.rsc` reads only the
+code and `OnLogin.txt` rebuilds the scheduler for the frozen seconds starting
+now, so the time spent paused is not lost. `OnLogin.txt` reads only the
 per-code index file (`paused-<code>.txt`) and this MAC's data file, so a resume
 on another access point (new MAC) still works without scanning the whole data
 folder; it creates the new MAC's data file, points the scheduler cleanup event
@@ -275,7 +275,7 @@ node mock-router/test.js      # 80 checks: login, session file, coins, expiry
 
 It is a browser stand-in only — it does not run RouterOS, the event scripts or
 a real vendo. `mock-router/routeros-sim.js` models the voucher rules from
-`OnLogin.rsc` / `OnLogout.rsc` so the tests can check them without a router.
+`OnLogin.txt` / `OnLogout.txt` so the tests can check them without a router.
 See `mock-router/README.md` for what it does and does not cover.
 
 ## Related
