@@ -72,8 +72,8 @@ The `/mock` page has buttons for all of these.
 
 ## What this cannot tell you
 
-It is a browser-side stand-in, not RouterOS. It cannot prove that `OnLogin.txt`
-/ `OnLogout.txt` actually run, that RouterOS creates the scheduler, that
+It is a browser-side stand-in, not RouterOS. It cannot prove that `OnLogin.rsc`
+/ `OnLogout.rsc` actually run, that RouterOS creates the scheduler, that
 `html-directory` is correct, or that a real vendo accepts the payloads. Those
 still need a router.
 
@@ -81,7 +81,7 @@ What it does now model is their decision table: `routeros-sim.js` turns the
 script branches into a pure function, and the server runs every login through
 it, so a session file here is the text the pasted script would write. The
 scheduler and `#none` behaviour are simulated, not executed. Logins consume the
-sale comment the way `OnLogin.txt` does, so the mock deletes its way into the
+sale comment the way `OnLogin.rsc` does, so the mock deletes its way into the
 same states the router can:
 
 - file gone, scheduler there → rebuilt from `next-run`;

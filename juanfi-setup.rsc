@@ -12,7 +12,7 @@
 #   - the site-id file the portal reads from data/site-id.txt
 #   - a scheduler that keeps that file present (at boot, then every 1h)
 #
-# OnLogin.txt and OnLogout.txt are NOT installed here. Paste them yourself into
+# OnLogin.rsc and OnLogout.rsc are NOT installed here. Paste them yourself into
 # the hotspot server profile (hsprof1) as on-login and on-logout.
 
 :local PROF "hsprof1";

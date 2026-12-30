@@ -1,7 +1,7 @@
 # Trim hotspot scripts — design
 
 Date: 2026-12-30
-Approach chosen: **safe trim** on `OnLogin.txt`, `OnLogout.txt`, `juanfi-setup.rsc`
+Approach chosen: **safe trim** on `OnLogin.rsc`, `OnLogout.rsc`, `juanfi-setup.rsc`
 and `CleanUsers.rsc`. No rewrite of the pause, extension, frozen marker or date
 logic.
 
@@ -12,7 +12,7 @@ the working pause, resume, extension and heal behavior.
 
 ## Goals
 
-- One shared helper in `OnLogin.txt` for "make sure the data folder and this
+- One shared helper in `OnLogin.rsc` for "make sure the data folder and this
   file exist", instead of four copied wait loops.
 - Remove the full `data/` stale-record scan from every normal login. Do that
   cleanup only on a pause resume (when old AP records for the code exist).
@@ -23,15 +23,15 @@ the working pause, resume, extension and heal behavior.
 
 ## Non-goals
 
-- No change to `OnLogout.txt` behavior or date math.
+- No change to `OnLogout.rsc` behavior or date math.
 - No change to frozen pause markers (`code#paused#<seconds>`), extension time,
   heal-from-scheduler, rebuild-from-record, or the `session timeout` nudge.
-- No change to the legacy absolute-date pause marker support in `OnLogin.txt`.
+- No change to the legacy absolute-date pause marker support in `OnLogin.rsc`.
 - No change to the portal files or `tools/deploy.js`.
 
 ## Decisions
 
-- `OnLogin.txt`:
+- `OnLogin.rsc`:
   - Add local function `jfMakeFile` (argument: file path). It creates the
     `data` folder if missing (`.keep` + wait), then creates the file if
     missing (`/file print` + wait). All four copy blocks call it.

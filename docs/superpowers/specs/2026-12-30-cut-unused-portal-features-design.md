@@ -2,7 +2,7 @@
 
 Date: 2026-12-30
 Approach chosen: **way 1 — strip the cut features in place and tidy the dead JS only**.
-Scope: `hotspot/` and the hotspot scripts (`OnLogin.txt`, `OnLogout.txt`,
+Scope: `hotspot/` and the hotspot scripts (`OnLogin.rsc`, `OnLogout.rsc`,
 `juanfi-setup.rsc`, `CleanUsers.rsc`). `mock-router/server.js`,
 `mock-router/routeros-sim.js`, `mock-router/test.js`, `mock-router/unit-test.js`
 and `tools/deploy.js` keep working.
@@ -39,7 +39,7 @@ Core features that must keep working:
   `ui.js`, `coin.js`, `core.js`).
 - No jQuery removal, no new framework, no CSS redesign.
 - No change to the data file format, the pause marker format, the scheduler
-  rules or `OnLogin.txt` / `OnLogout.txt` logic.
+  rules or `OnLogin.rsc` / `OnLogout.rsc` logic.
 - No change to `juanfi-setup.rsc` outside removing the trial login options.
 
 ## Anti-goals
@@ -197,7 +197,7 @@ Core features that must keep working:
   forfeit, auto-login after voucher/coin.
 - `core.js`: boot, detect state, resumeSession, pause/resume/extend, status
   validity checks, history constants (minus UI).
-- Router scripts: `OnLogin.txt`, `OnLogout.txt`, `CleanUsers.rsc` unchanged.
+- Router scripts: `OnLogin.rsc`, `OnLogout.rsc`, `CleanUsers.rsc` unchanged.
 
 ## Settings files
 
