@@ -146,7 +146,7 @@ function parseComment(comment) {
 // output:
 //   contents      text for data/<mac>.txt, or null when the scripts write none
 //   scheduler     null, or { create, intervalMin }
-//   removeFiles   names from otherFiles to delete as stale records for this code
+//   removeFiles   names from otherFiles to delete when a paused code resumes
 //   reason        short explanation, useful in test failure output
 function onLogin(input) {
   input = input || {};
@@ -164,9 +164,9 @@ function onLogin(input) {
   // from when it started, not from this login.
   const start = Number(input.schedulerStartedAtMs) || now;
 
-  // Files under data/ for other MACs. OnLogin.txt scans all of them for this
-  // code's pause marker, and removes the stale ones once this login has a
-  // normal record for the code.
+  // Files under data/ for other MACs. OnLogin.txt reads only the per-code
+  // pause index (paused-<code>.txt) for another MAC's pause marker. It removes
+  // the stale files once this login resumes a paused code.
   const otherFiles = (Array.isArray(input.otherFiles) ? input.otherFiles : []).map(function (f, i) {
     if (f && typeof f === "object") {
       return { name: String(f.name || ("other-" + i + ".txt")), contents: f.contents == null ? null : String(f.contents) };
@@ -174,7 +174,9 @@ function onLogin(input) {
     return { name: "other-" + i + ".txt", contents: f == null ? null : String(f) };
   });
   let otherPaused = null;
+  const indexName = "paused-" + user + ".txt";
   otherFiles.forEach(function (f) {
+    if (f.name !== indexName) { return; }
     const r = parseRecord(f.contents);
     if (r && r.user === user && r.paused) { otherPaused = r; }
   });
@@ -184,17 +186,16 @@ function onLogin(input) {
   if (stale) { paused = null; }
 
   const out = { contents: null, scheduler: null, reason: "" };
-  const finish = function () {
-    if (out.contents) {
-      const r = parseRecord(out.contents);
-      if (r && r.user === user && !r.paused) {
-        const rm = [];
-        otherFiles.forEach(function (f) {
-          const fr = parseRecord(f.contents);
-          if (fr && fr.user === user) { rm.push(f.name); }
-        });
-        if (rm.length) { out.removeFiles = rm; }
-      }
+  // OnLogin.txt removes old records for this code on other MACs only when a
+  // paused code resumes. A normal purchase login leaves other files alone.
+  const finish = function (resumed) {
+    if (resumed && out.contents) {
+      const rm = [];
+      otherFiles.forEach(function (f) {
+        const fr = parseRecord(f.contents);
+        if (fr && fr.user === user) { rm.push(f.name); }
+      });
+      if (rm.length) { out.removeFiles = rm; }
     }
     return out;
   };
@@ -243,14 +244,14 @@ function onLogin(input) {
       out.reason = addMin > 0
         ? "resume paused session with extension"
         : "resume paused session (frozen time)";
-      return finish();
+      return finish(true);
     }
     if (hasScheduler) {
       const interval = minutes(input.schedulerIntervalMin);
       if (interval > 0) {
         out.contents = user + "#" + formatRosTime(start + interval * 60000);
         out.reason = "resume paused session";
-        return finish();
+        return finish(true);
       }
     }
     if (raw && raw !== "none") {
@@ -259,12 +260,12 @@ function onLogin(input) {
         out.scheduler = { create: true, intervalMin: Math.max(0, (until - now) / 60000) };
         out.contents = user + "#" + formatRosTime(until);
         out.reason = "resume paused session (rebuild scheduler)";
-        return finish();
+        return finish(true);
       }
     }
     out.contents = user + "#none";
     out.reason = "resume paused session (no expiry)";
-    return finish();
+    return finish(true);
   }
 
   // Heal: a live scheduler but no session file. OnLogin.txt rebuilds the

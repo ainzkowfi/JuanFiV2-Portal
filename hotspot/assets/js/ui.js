@@ -130,63 +130,6 @@ function sfxStopLoop() {
 	sfxVibrate(0);
 }
 
-function openDiag() {
-	try { paintDiag(); } catch (e) {}
-	try { document.getElementById('view-diag').style.display = "block"; } catch (e) {}
-	window.__diagOpen = true;
-	try { document.getElementById('diagBack').focus(); } catch (e) {}
-}
-
-function closeDiag() {
-	try { document.getElementById('view-diag').style.display = "none"; } catch (e) {}
-	window.__diagOpen = false;
-}
-
-function diagLines() {
-	var L = [];
-	function add(k, v) { L.push(k + ': ' + v); }
-	add('Build', SOUND_V);
-	add('URL', location.href);
-	add('State', STATE);
-	add('Boot total', __diag.bootTotalMs == null ? '-' : __diag.bootTotalMs + 'ms');
-	add('  settings', __diag.settingsMs == null ? '-' : __diag.settingsMs + 'ms');
-	add('  detect', __diag.detectMs == null ? '-' : __diag.detectMs + 'ms');
-	var r = __diag.rates;
-	add('Rates', r ? (r.result + ' ' + r.ms + 'ms host=' + r.host + (r.cached ? ' (cached shown)' : '')) : 'not fetched yet');
-	add('Vendo', (typeof __vendoHealthy !== 'undefined' && __vendoHealthy ? 'reachable' : 'unreachable (last rates fetch)'));
-	add('Router', window.__routerOnline === true ? 'reachable' : (window.__routerOnline === false ? 'not reachable' : 'checking'));
-	add('Site ID', siteIdSuffix ? siteIdSuffix + (__siteIdFallback ? ' (device-local fallback)' : '') : (__siteIdFallback ? 'missing - device-local fallback' : 'not loaded'));
-	add('Voucher', voucher || '-');
-	add('Member', window.__memberName || '-');
-	add('Paused', getPausedFlag() == "1" ? 'yes' : 'no');
-	add('Last error', __diag.lastErr || '-');
-	try {
-		var h = getVoucherHistory();
-		add('History', h.length + ' entries');
-	} catch (e) { add('History', 'unreadable'); }
-	try {
-		var n = 0;
-		if (typeof localStorage !== 'undefined' && localStorage) { n = localStorage.length; }
-		add('Storage', 'localStorage ' + n + ' keys');
-	} catch (e2) { add('Storage', 'localStorage unavailable'); }
-	add('UA', navigator.userAgent);
-	return L;
-}
-
-function paintDiag() {
-	try { document.getElementById('diagBody').textContent = diagLines().join('\n'); } catch (e) {}
-}
-
-function copyDiag() {
-	var txt = '';
-	try { txt = diagLines().join('\n'); } catch (e) {}
-	try {
-		if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); }
-		else { var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); }
-		$.toast({ title: 'Copied', content: 'Diagnostics copied to clipboard', type: 'success', delay: 2500 });
-	} catch (e) {}
-}
-
 function paintStateHaze(state) {
 	var b = document.body;
 	if (!b) { return; }
@@ -218,7 +161,6 @@ function render(state) {
 			// the login screen), so it must not be scrubbed here.
 		}
 	} catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
 
 	try { if (state == "status") { clearAutoLoginTried(); removeSessionValue("__resumePending"); removeSessionValue("__inuseTries"); removeSessionValue("__jfPurchaseLogin"); removeSessionValue("__jfPurchaseRetry"); removeSessionValue("__jfPurchaseCode"); clearSubmittedVoucher(); } } catch (e) {}
 	if (state == "login") {
@@ -231,7 +173,6 @@ function render(state) {
 		var shownCode = window.__memberName || voucher;
 		$("#statusVoucher").text(shownCode);
 		try { $("#statusVoucher").attr("title", (!window.__memberName && voucher) ? "Tap to copy " + voucher : ""); } catch (e) {}
-		try { if (typeof trialNoExtend !== "undefined" && trialNoExtend && voucher && voucher.indexOf("T-") === 0) { $("#statusVoucher").text("FREE TRIAL"); $("#extendBtn").hide(); } } catch (e) {}
 		try {
 			if (typeof window.bytesIn !== "undefined" && window.bytesIn) { $("#upUsed").text(window.bytesIn); } else { $("#upUsed").text("-"); }
 			if (typeof window.bytesOut !== "undefined" && window.bytesOut) { $("#downUsed").text(window.bytesOut); } else { $("#downUsed").text("-"); }
@@ -260,7 +201,6 @@ function copyTextFallback(text) {
 
 function paintPausedView() {
 	var m = window.__pauseMarker || null;
-	if (!m) { try { m = getPauseCache(); } catch (eC) {} }
 	var vc = (m && m.code) || "";
 	if (!vc) { try { vc = getActiveVoucher() || voucher || ""; } catch (e) {} }
 	if (vc) {
@@ -301,7 +241,6 @@ function paintPausedView() {
 	paintPausedTimeLeft();
 	try { if (window.__pausedTimer) { clearInterval(window.__pausedTimer); } } catch (e) {}
 	var pm = window.__pauseMarker || null;
-	if (!pm) { try { pm = getPauseCache(); } catch (eC2) {} }
 	// A frozen marker stores the time left at pause; it does not tick. Only a
 	// legacy absolute-until marker counts down to its expiry.
 	if (!(pm && pm.pausedSecs != null)) {
@@ -672,7 +611,7 @@ function applyFlags() {
 		var code = "";
 		try { code = String($("#statusVoucher").text() || "").trim(); } catch (e) {}
 
-		if (!code || code === "FREE TRIAL" || window.__memberName) { return; }
+		if (!code || window.__memberName) { return; }
 		var ok = function (good) {
 			try {
 				$.toast({
@@ -736,8 +675,6 @@ function applyFlags() {
 		try { if (typeof currencySym !== 'undefined' && currencySym) $(".coin-peso").text(currencySym); } catch (e) {}
 		try { if (typeof currencySym !== 'undefined' && currencySym) $("#coinCur").text(currencySym); } catch (e) {}
 		try { if (typeof showMemberSection !== 'undefined' && !showMemberSection) $("#memberSection").hide(); } catch (e) {}
-		try { if (typeof showTrialLogin !== "undefined" && showTrialLogin) { $("#trialWrap").show(); } } catch (e) {}
-		try { if (typeof showConvertVoucher !== "undefined" && !showConvertVoucher) { $("#convertWrap").hide(); } } catch (e) {}
 
 		try {			if (typeof macAsVoucherCode !== "undefined" && macAsVoucherCode && !$("#voucherInput").val() && !getActiveVoucher()) {
 				voucher = macNoColon();
@@ -746,11 +683,7 @@ function applyFlags() {
 				window.__adoptedPre = voucher;
 			}
 		} catch (e) {}
-		try { $("#trialBtn").off("click.trial").on("click.trial", function () { if (window.trialAllowed && window.trialUrl) { try { window.location.href = window.trialUrl; } catch (e) {} } else { try { $.toast({ title: "Trial unavailable", content: "Free trial is not enabled on this router", type: "error", delay: 5000 }); } catch (e) {} } return false; }); } catch (e) {}
-
-		var jfDbg = /[?&]dbg=1/.test(location.search || "");
 		try { $("#footYear").text(new Date().getFullYear()); } catch (e) {}
-		try { if (jfDbg) { $("#portalVer").text(SOUND_V.replace(/^\?v=/, "v")); } else { $("#portalVer").hide(); } } catch (e) {}
 		try { renderSiteTag(); } catch (e) {}
 		try { renderIfaceTag(); } catch (e) {}
 		try { renderFooterSocial(); } catch (e) {}
@@ -818,20 +751,6 @@ function toggleBlock(id) {
 			}
 		}
 	}
-}
-
-function toggleConvertBlock() {
-	try {
-		var btn = document.getElementById("convertToggle");
-		var body = document.getElementById("convertBody");
-		if (!btn || !body) { return false; }
-		var open = body.style.display != "none" && body.offsetParent !== null;
-		body.style.display = open ? "none" : "";
-		btn.setAttribute("aria-expanded", open ? "false" : "true");
-		if (open) { try { body.getElementsByTagName("input")[0].value = ""; } catch (e) {} }
-		else { try { body.getElementsByTagName("input")[0].focus(); } catch (e) {} }
-	} catch (e) {}
-	return false;
 }
 
 function paintCoinStage() {
@@ -910,7 +829,6 @@ function setPortalState(s) {
 	$("#coinPanel").attr("style", "display: none");
 	$("#insertBtn").attr("style", "");
 	$("#extendBtn").attr("style", "");
-	try { if (typeof trialNoExtend !== "undefined" && trialNoExtend && voucher && voucher.indexOf("T-") === 0) { $("#extendBtn").hide(); } } catch (e) {}
 	restoreCoinChrome();
 	$("#view-login").attr("style", s == "login" ? "display: block" : "display: none");
 	$("#view-status").attr("style", s == "status" ? "display: block" : "display: none");
@@ -950,49 +868,43 @@ function formatExpiryLeft(t) {
 	return days + (days == 1 ? " day left" : " days left");
 }
 
+// Router session time left, used only when the data record has no usable
+// expiry. A literal "$(..." placeholder means the router sent no countdown
+// (an unlimited hotspot does this); "0" means the same. Both show No expiry.
 function renderValidityFromSession() {
 	try {
 		if (typeof STATE !== 'undefined' && STATE !== "status") { return false; }
 	} catch (e) { return false; }
 	var raw = "";
 	try { raw = (window.sessiontime == null) ? "" : String(window.sessiontime).trim(); } catch (e) { return false; }
+	if (raw.indexOf("$(") >= 0) { raw = "0"; }
 	if (raw === "") { return false; }
 	var secs = parseInt(raw, 10);
-
-	if (raw === "0" || secs === 0) {
+	if (!isFinite(secs) || secs < 0) { return false; }
+	if (secs === 0) {
 		try { setVouchValue(voucher, "validity", "none"); } catch (e2) {}
 		renderExpiration("No expiry");
 		return true;
 	}
-	if (!isFinite(secs) || secs < 0) { return false; }
 	var t = new Date(new Date().getTime() + secs * 1000);
 	try { setVouchValue(voucher, "validity", String(t.getTime())); } catch (e3) {}
-	renderExpiration(formatExpiryLeft(t));
+	renderExpiration(expiryShortText(t));
 	return true;
 }
 
 function fallbackValidity() {
 	var validity = getVouchValue(voucher, "validity");
-
 	if (validity === "none") { renderExpiration("No expiry"); return true; }
-	if (validity != null) {
+	if (validity != null && validity !== "") {
 		var t = new Date(parseInt(validity, 10));
 		if (!isFinite(t.getTime())) {
 			removeVouchValue(voucher, "validity");
 			removeVouchValue(voucher, "tempValidity");
-			renderExpiration("-");
 			return false;
 		}
-		if (t.getTime() < new Date().getTime()) {
-			removeVouchValue(voucher, "validity");
-			removeVouchValue(voucher, "tempValidity");
-			renderExpiration("-");
-			return false;
-		}
-		renderExpiration(formatExpiryLeft(t));
+		renderExpiration(expiryShortText(t));
 		return true;
 	}
-	renderExpiration("-");
 	return false;
 }
 

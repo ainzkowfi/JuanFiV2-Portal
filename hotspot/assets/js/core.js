@@ -9,11 +9,7 @@ var errorCodeMap = {
 	'coin.slot.notavailable': 'Coin slot is not available as of the moment, Please try again later',
 	'no.internet.detected': 'No internet connection as of the moment, Please try again later',
 	'invalid.voucher': 'Invalid voucher code',
-	'invalid.request': 'Invalid request, please try again',
-	'convertVoucher.empty': 'Enter the voucher code you want to add',
-	'convertVoucher.nosession': 'Tap INSERT COIN first, then add the other code',
-	'convertVoucher.refused': 'This code cannot be added to your session',
-	'convertVoucher.unsupported': 'This coin box cannot add time from another code'
+	'invalid.request': 'Invalid request, please try again'
 };
 
 var isMultiVendo = false;
@@ -30,12 +26,8 @@ var footerSocialLabel = "Facebook";
 var footerSocialIcon = "facebook";
 var currencySym = "₱";
 var showMemberSection = true;
-var showTrialLogin = false;
-var trialNoExtend = true;
 
 var macAsVoucherCode = false;
-
-var showConvertVoucher = true;
 
 var __settingsLoadError = "";
 
@@ -90,7 +82,7 @@ var sfxUnlocked = false;
 
 (function () {
 	if (typeof document === "undefined" || !document.addEventListener) { return; }
-	var SEL = '#app button, #app a.btn, #app .trial-toggle, #app .convertlink, #app .footer-social, #app .metaval-copy, .boot-retry, #voucher-toasts .jclose';
+	var SEL = '#app button, #app a.btn, #app .footer-social, #app .metaval-copy, .boot-retry, #voucher-toasts .jclose';
 	function pressTarget(e) {
 		try {
 			var t = e && e.target;
@@ -182,48 +174,8 @@ var __histBlocked = false;
 
 var __siteIdFallback = false;
 
-var __diag = { t0: Date.now(), settingsMs: null, detectMs: null, bootTotalMs: null, rates: null, siteId: null, lastErr: null };
-var __diagTaps = [];
-
-(function () {
-
-	function bump() {
-		var now = Date.now();
-		__diagTaps.push(now);
-		__diagTaps = __diagTaps.filter(function (t) { return now - t < 2500; });
-		if (__diagTaps.length >= 3) { __diagTaps = []; try { openDiag(); } catch (e) {} }
-	}
-	function bind(id) {
-		try {
-			var el = document.getElementById(id);
-			if (el) { el.addEventListener('click', bump); }
-		} catch (e) {}
-	}
-	bind('portalVer'); bind('footCopy'); bind('siteTag');
-	try {
-		document.addEventListener('keydown', function (ev) {
-			if ((ev.key === 'Escape' || ev.keyCode === 27) && window.__diagOpen) { try { closeDiag(); } catch (e) {} }
-		});
-	} catch (e) {}
-})();
-
-if (!window.__histTrapBound) { window.__histTrapBound = true; try {
-document.getElementById('view-history').addEventListener('keydown', function (ev) {
-	if (ev.key !== 'Tab' || !window.__histOpen) { return; }
-	var f = Array.prototype.filter.call(this.querySelectorAll('button,[href],[tabindex]:not([tabindex="-1"])'), function (el) { return !el.disabled && el.getAttribute("aria-disabled") !== "true" && el.offsetParent !== null; });
-	if (!f.length) { return; }
-	var first = f[0], last = f[f.length - 1];
-	if (ev.shiftKey && document.activeElement === first) { last.focus(); ev.preventDefault(); }
-	else if (!ev.shiftKey && document.activeElement === last) { first.focus(); ev.preventDefault(); }
-});
-} catch (e) {} }
-
 if (!window.__coinEscBound) { window.__coinEscBound = true; try {
 	document.addEventListener("keydown", function (ev) {
-		if ((ev.key === "Escape" || ev.keyCode === 27) && window.__histOpen) {
-			try { closeHistoryView(); } catch (e) {}
-			return;
-		}
 		if ((ev.key === "Escape" || ev.keyCode === 27) && window.__coinOpen) {
 
 			if (window.__useVoucherBusy) { return; }
@@ -259,11 +211,6 @@ window.addEventListener("beforeunload", function (e) {
 window.addEventListener("pagehide", releaseCoinSlotOnExit);
 
 var __memSession = {};
-
-var ROUTER_PROBE_MS = 15000;
-var ROUTER_PROBE_RETRY_MS = 1200;
-var ROUTER_CONTROL_SEL = "button, input, select, textarea";
-var ROUTER_CLICKABLE_SEL = "a, [role=\"button\"]";
 
 var __fitCache = {};
 
@@ -406,8 +353,7 @@ function prefillVoucherBox(v) {
 }
 
 // Pre-fill the member login form from a remembered member username, using
-// the stored password (sessionStorage), the cached last member form, or the
-// history entry (if the user opted to remember it).
+// the stored password (sessionStorage) or the cached last member form.
 function prefillMemberFormFromName(name) {
 	try {
 		var n = String(name || "").trim();
@@ -426,14 +372,6 @@ function prefillMemberFormFromName(name) {
 				var mc = (typeof getCachedMemberForm === "function") ? getCachedMemberForm() : null;
 				if (mc && mc.u && mc.p && String(mc.u).trim().toLowerCase() === n.toLowerCase()) { pw = String(mc.p); }
 			} catch (eMC) {}
-		}
-		if (!pw) {
-			try {
-				var h = getVoucherHistory();
-				for (var i = 0; i < h.length; i++) {
-					if (h[i] && h[i].member && String(h[i].v || "").trim().toLowerCase() === n.toLowerCase() && h[i].pw) { pw = String(h[i].pw); break; }
-				}
-			} catch (e) {}
 		}
 		var body = document.getElementById("memberSectionBody");
 		if (body) { body.style.display = "block"; }
@@ -530,7 +468,7 @@ function loadSiteId() {
 
 			__histBlocked = false;
 			__siteIdFallback = false;
-			try { __diag.siteId = "ok"; } catch (e) {}
+			try { window.__routerOnline = true; } catch (eRO) {}
 			adoptScopedVoucher(true);
 			try {
 
@@ -556,14 +494,12 @@ try { renderSiteTag(); } catch (e) {}
 			}
 		} catch (e) {}
 		try { flushPendingHistory(); } catch (e) {}
-		try { paintVoucherHistory(); } catch (e) {}
 			} else {
 
 				__histBlocked = false;
 				__siteIdFallback = true;
-				try { __diag.siteId = "unreadable (fallback)"; } catch (e) {}
+				try { window.__routerOnline = true; } catch (eRO2) {}
 				try { flushPendingHistory(); } catch (e) {}
-				try { paintVoucherHistory(); } catch (e) {}
 				try {
 					if (!getSessionValue("__siteIdWarned")) {
 						try { setSessionValue("__siteIdWarned", "1"); } catch (e) {}
@@ -576,10 +512,9 @@ try { renderSiteTag(); } catch (e) {}
 
 			__histBlocked = false;
 			__siteIdFallback = true;
-			try { __diag.siteId = "fetch failed (fallback)"; } catch (e) {}
+			try { window.__routerOnline = false; } catch (eRO3) {}
 			try { if (__pendingHistPush.length) { setStorageValue('pendingHistQueue', JSON.stringify(__pendingHistPush)); } } catch (e) {}
 			try { flushPendingHistory(); } catch (e) {}
-			try { paintVoucherHistory(); } catch (e) {}
 			try {
 				if (!getSessionValue("__siteIdWarned")) {
 					try { setSessionValue("__siteIdWarned", "1"); } catch (e) {}
@@ -598,7 +533,6 @@ function setBootText(t) {
 function hideBoot() {
 	if (bootDone) { return; }
 	bootDone = true;
-	try { __diag.bootTotalMs = Date.now() - __diag.t0; } catch (e) {}
 	$("#app").attr("style", "display: block");
 	try { $("#bootLoader").addClass("boot-fade"); } catch (e) {}
 
@@ -619,16 +553,13 @@ function timedStep(label, promise, soft) {
 }
 
 function boot() {
-	try { startRouterWatch(); } catch (eWatch) {}
 	try { bootDone = false; } catch (e) {}
-	try { __diag.t0 = Date.now(); } catch (e) {}
 
 	var __earlyDetectP = null;
 	try { loadSiteId(); } catch (e) {}
 	try { __earlyDetectP = detectState(); } catch (e) {}
 	try {
 		timedStep("Loading settings", loadSettings(), true).always(function () {
-			try { __diag.settingsMs = Date.now() - __diag.t0; } catch (e) {}
 			try { applySettings(__settingsText); } catch (e) {}
 			try { reportSettingsError(); } catch (e) {}
 			try { bootRest(__earlyDetectP); } catch (e2) { try { hideBoot(); } catch (e3) {} }
@@ -698,7 +629,6 @@ function bootRest(earlyDetectP) {
 	var bootT0 = (new Date()).getTime();
 	timedStep("Detecting session", earlyDetectP || detectState(), true).done(function (state) {
 		bootStateKnown = true;
-		try { __diag.detectMs = Date.now() - __diag.t0; } catch (e) {}
 		// The background pause probe can finish before this runs and paint the
 		// paused view; never let the already-resolved "login" overwrite it.
 		var finalState = state;
@@ -756,7 +686,7 @@ function detectState() {
 	try {
 		var force = new URLSearchParams(location.search).get("state");
 		var stateOverrideOk = false;
-		try { stateOverrideOk = (getSessionValue("__allowStateOverride") == "1") || /[?&]dbg=1/.test(location.search || ""); } catch (e) {}
+		try { stateOverrideOk = (getSessionValue("__allowStateOverride") == "1"); } catch (e) {}
 		if (stateOverrideOk && (force == "login" || force == "status" || force == "paused")) {
 			d.resolve(force);
 			return d.promise();
@@ -776,7 +706,6 @@ function detectState() {
 			d.resolve("login");
 			probePauseState().done(function (res) {
 				var m = res && res.marker;
-				var nowMs = (new Date()).getTime();
 				// The MAC file is the router's own truth. Only the shared code
 				// index may outlive the code, so the phone clock rejects just
 				// that, after a grace for clock/timezone skew (see store.js).
@@ -791,7 +720,6 @@ function detectState() {
 				} catch (eLE) {}
 				if (m && !hasLoginErr) {
 					try { window.__pauseMarker = m; } catch (e) {}
-					try { savePauseCache(m); } catch (eSC) {}
 					try { window.__pauseProbeUnknown = false; } catch (ePU) {}
 					try { if (STATE === "login") { render("paused"); } } catch (ePV) {}
 					try { earlyPause.resolve("paused"); } catch (ePR) {}
@@ -800,16 +728,6 @@ function detectState() {
 				try { window.__pauseMarker = null; } catch (e) {}
 				if (res && res.unknown && !hasLoginErr) {
 					try { window.__pauseProbeUnknown = true; } catch (ePU2) {}
-					var cached = null;
-					try { cached = getPauseCache(); } catch (eGC) {}
-					var cachedOk = !!(cached && !(cached.validUntil && cached.validUntil.getTime() + 12 * 3600 * 1000 <= nowMs));
-					try { if (cachedOk && typeof routerIsBlocked === "function" && !routerIsBlocked()) {} else { cachedOk = false; } } catch (eRB) { cachedOk = false; }
-					if (cachedOk) {
-						try { window.__pauseMarker = cached; } catch (eCM) {}
-						try { if (STATE === "login") { render("paused"); } } catch (ePV2) {}
-						try { earlyPause.resolve("paused"); } catch (ePR3) {}
-						return;
-					}
 					try { earlyPause.resolve("unknown"); } catch (ePR4) {}
 					return;
 				}
@@ -1131,7 +1049,6 @@ function resumeSession() {
 			if (latePause) {
 				try {
 					window.__pauseMarker = latePause;
-					savePauseCache(latePause);
 					render("paused");
 				} catch (e) {}
 				d.resolve();
@@ -1176,8 +1093,13 @@ function resumeSession() {
 
 function statusRecordIsOrphan(str, fv) {
 	try {
-		if (isMemberUser(fv)) { return true; }
-		var m = parsePauseMarker(str);
+		var s = String(str == null ? "" : str).trim();
+		// An empty body, "not found" or a router error page is a failed read,
+		// not proof that the record is stale. Members have no voucher record
+		// to be orphaned: their file is "<member>#none".
+		if (!s || s.length > 300 || s.indexOf("<") >= 0 || s === "not found") { return false; }
+		if (isMemberUser(fv)) { return false; }
+		var m = parsePauseMarker(s);
 		if (m) {
 			// A frozen marker has no clock deadline; the router keeps it until
 			// RESUME. Only a legacy absolute-until marker can clock-expire.
@@ -1185,11 +1107,21 @@ function statusRecordIsOrphan(str, fv) {
 			if (!m.noExpiry && (!m.validUntil || m.validUntil.getTime() < new Date().getTime())) { return true; }
 			return false;
 		}
-		var hash = String(str || "").lastIndexOf("#");
-		var raw = hash < 0 ? "" : String(str).slice(hash + 1).trim();
+		var hash = s.lastIndexOf("#");
+		var raw = hash < 0 ? "" : s.slice(hash + 1).trim();
 		if (raw === "none") { return false; }
 		var t = hash < 0 ? null : parseValidity(raw);
-		if (t == null || t.getTime() < new Date().getTime()) { return true; }
+		if (t == null) { return true; }
+		if (t.getTime() < new Date().getTime()) {
+			// A past record with a live router session is usually a phone
+			// clock ahead of the router; do not wipe a live session for it.
+			try {
+				var st = String(window.sessiontime == null ? "" : window.sessiontime).trim();
+				var secs = parseInt(st, 10);
+				if (isFinite(secs) && secs > 0) { return false; }
+			} catch (eSt) {}
+			return true;
+		}
 		return false;
 	} catch (e) { return false; }
 }
@@ -1215,7 +1147,6 @@ function validateStatusVoucher() {
 			if (statusRecordIsOrphan(str, fv)) {
 				removeActiveVoucher();
 				dropStaleValidityFor(voucher || fv);
-				renderExpiration("-");
 			}
 		} catch (e) {}
 		d.resolve();
@@ -1226,75 +1157,48 @@ function validateStatusVoucher() {
 
 function showValidity() {
 	var d = $.Deferred();
+	// One fallback path for status expiry: router session time first, then the
+	// cached answer. Only a page with no usable data at all shows a dash.
+	var fallback = function () {
+		if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); }
+		else { renderExpiration("-"); d.resolve(); }
+	};
 	$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT })
 		.done(function (data) {
-
-			if (String(data == null ? "" : data).length > 300) {
-				if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); }
+			var str = String(data == null ? "" : data).trim();
+			// Empty body, "not found" or a router error page is not a record.
+			if (str === "" || str === "not found" || str.length > 300 || str.indexOf("<") >= 0) {
+				fallback();
 				return;
 			}
-		var str = String(data);
-		if (!str.trim()) {
-			removeActiveVoucher();
-			dropStaleValidityFor(voucher);
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-		if (isStaleDataRecord(str, voucher)) {
-			dropStaleValidityFor(voucher);
-			removeActiveVoucher();
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-		var hash = str.lastIndexOf("#");
-		var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
-		var t = hash < 0 ? null : parseValidity(str.slice(hash + 1));
-
-		if (hash >= 0 && str.slice(hash + 1).trim() === "none" && (!voucher || fileVoucher === voucher)) {
-			try { setVouchValue(voucher, "validity", "none"); } catch (e4) {}
-			renderExpiration("No expiry");
-			d.resolve();
-			return;
-		}
-		if (t == null) {
-
-			if (renderValidityFromSession()) { d.resolve(); return; }
-			renderExpiration("No expiry");
-			d.resolve();
-			return;
-		}
-
-		var ours = (!fileVoucher || !voucher || fileVoucher === voucher);
-		if (!ours || t.getTime() < new Date().getTime()) {
-			// The data file no longer belongs to this code. Drop the cached
-			// validity so it cannot paint a countdown that the router does not have.
-			dropStaleValidityFor(voucher);
-			removeActiveVoucher();
-			renderExpiration("-");
-			d.resolve();
-			return;
-		}
-
-		var finalT = t;
-		try {
-			var rawSt = String(window.sessiontime == null ? "" : window.sessiontime).trim();
-			var secsSt = parseInt(rawSt, 10);
-			if (isFinite(secsSt) && secsSt > 0) {
-				var sessExp = Date.now() + secsSt * 1000;
-				if (sessExp < t.getTime()) {
-					finalT = new Date(sessExp);
-					try { setVouchValue(voucher, "validity", String(sessExp)); } catch (e2) {}
-				}
+			// A pause marker is not an expiry record; the paused view owns it.
+			if (parsePauseMarker(str)) { fallback(); return; }
+			var hash = str.lastIndexOf("#");
+			var fileVoucher = (hash < 0 ? str : str.slice(0, hash)).trim();
+			var raw = hash < 0 ? "" : str.slice(hash + 1).trim();
+			var curCode = voucher || String(window.__memberName || "");
+			var ours = (!curCode || !fileVoucher || fileVoucher.toLowerCase() === String(curCode).toLowerCase());
+			if (ours && raw === "none") {
+				try { setVouchValue(voucher, "validity", "none"); } catch (e4) {}
+				renderExpiration("No expiry");
+				d.resolve();
+				return;
 			}
-		} catch (e) {}
-		renderExpiration(formatExpiryLeft(finalT));
-		d.resolve();
+			var t = (ours && hash >= 0) ? parseValidity(raw) : null;
+			if (t != null && t.getTime() > new Date().getTime()) {
+				// The router record is the expiry. Show it as the clock time
+				// (today) or the date, never as the remaining-time number.
+				try { setVouchValue(voucher, "validity", String(t.getTime())); } catch (e5) {}
+				renderExpiration(expiryShortText(t));
+				d.resolve();
+				return;
+			}
+			// Missing, foreign or past record: the router session time is the
+			// only live truth left. (A past record with a live session is
+			// usually a phone clock ahead of the router.)
+			fallback();
 		})
-		.fail(function () {
-
-			if (renderValidityFromSession() || fallbackValidity()) { d.resolve(); } else { d.reject(); } });
+		.fail(function () { fallback(); });
 	return d.promise();
 }
 
@@ -1430,7 +1334,6 @@ function pauseNow() {
 			if (m && !idxExpired) {
 				clearTimeout(hardTimeout);
 				try { window.__pauseMarker = m; } catch (eM) {}
-				try { savePauseCache(m); } catch (eSC) {}
 				leaveForLogin();
 				return;
 			}

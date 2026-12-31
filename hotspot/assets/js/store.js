@@ -157,7 +157,7 @@ function flushPendingHistory() {
 	for (var i = 0; i < q.length; i++) {
 		try {
 			var it = q[i];
-			if (it && typeof it === "object" && it.member) { pushMemberHistory(it.v, it.pw); }
+			if (it && typeof it === "object" && it.member) { pushMemberHistory(it.v); }
 			else if (it && typeof it === "object") { pushVoucherHistory(it.v); }
 			else { pushVoucherHistory(it); }
 		} catch (e) {}
@@ -190,6 +190,7 @@ function pruneVoucherStore() {
 	if (__vouchPruned || histBlocked()) { return; }
 	__vouchPruned = true;
 	try { pruneVoucherList('voucherHistory', VOUCH_HISTORY_MAX, VOUCH_HISTORY_TTL_MS); } catch (e) {}
+	try { scrubMemberPasswords(); } catch (e) {}
 }
 
 function readJsonList(key) { pruneVoucherStore(); try { var v = JSON.parse(getStorageValue(scopedKey(key)) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -220,7 +221,6 @@ function recordHistoryEntry(entry) {
 	var h = getVoucherHistory().filter(function (e) { return !(e && String(e.v || "") === String(entry.v || "")); });
 	h.unshift(entry);
 	try { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h.slice(0, VOUCH_HISTORY_MAX))); } catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
 }
 
 function pushVoucherHistory(vc) {
@@ -231,50 +231,32 @@ function pushVoucherHistory(vc) {
 	recordHistoryEntry({ v: vc, t: Date.now(), m: m });
 }
 
-function rememberMemberPw() {
-	try { return getStorageValue('rememberMemberPw') === '1'; } catch (e) { return false; }
-}
-
+// History entries never keep a member password. Older entries are cleaned
+// once after the site id loads; the last member login stays in memberForm.
 function scrubMemberPasswords() {
-	if (histBlocked()) { return; }
 	try {
-		var h = getVoucherHistory();
+		var raw = getStorageValue(scopedKey('voucherHistory'));
+		if (!raw) { return; }
+		var h = JSON.parse(raw);
+		if (!(h instanceof Array)) { return; }
 		var changed = false;
 		for (var i = 0; i < h.length; i++) {
 			if (h[i] && h[i].member && h[i].pw) { h[i].pw = ""; changed = true; }
 		}
 		if (changed) { setStorageValue(scopedKey('voucherHistory'), JSON.stringify(h)); }
 	} catch (e) {}
-	try { removeStorageValue(memberFormCacheKey()); } catch (e) {}
-	try { removeStorageValue('memberForm_ERROR_SITE_ID'); } catch (e) {}
 }
 
-function setRememberMemberPw(on) {
-	try { setStorageValue('rememberMemberPw', on ? '1' : '0'); } catch (e) {}
-	if (!on) { scrubMemberPasswords(); }
-}
-
-function pushMemberHistory(name, pw) {
+function pushMemberHistory(name) {
 	name = String(name || "").trim();
 	if (!name) { return; }
-	pw = (pw == null) ? "" : String(pw);
-	if (!rememberMemberPw()) { pw = ""; }
-	if (!pw && rememberMemberPw()) {
-		try {
-			var h = getVoucherHistory();
-			for (var i = 0; i < h.length; i++) {
-				if (h[i] && h[i].member && String(h[i].v || "").trim().toLowerCase() === name.toLowerCase() && h[i].pw) { pw = String(h[i].pw); break; }
-			}
-		} catch (e) {}
-	}
 	var m = "";
 	try { m = String(window.mac || "").toUpperCase(); } catch (e2) {}
-	recordHistoryEntry({ v: name, t: Date.now(), m: m, member: 1, pw: pw });
+	recordHistoryEntry({ v: name, t: Date.now(), m: m, member: 1, pw: "" });
 }
 
 // Cache the last successful member login for the member form so it can be
-// prefilled on a later login page (including after a pause or a new tab),
-// independently of the optional password storage in login history.
+// prefilled on a later login page (including after a pause or a new tab).
 function memberFormCacheKey() { return scopedKey('memberForm'); }
 
 function getCachedMemberForm() {
@@ -305,11 +287,7 @@ function cacheMemberForm(name, pw) {
 		var u = String(name || '').trim();
 		if (!u) { return false; }
 		var p = (pw == null) ? '' : String(pw);
-		// Never keep a member password in localStorage unless the user
-		// turned on rememberMemberPw.
-		if (!rememberMemberPw()) {
-			p = '';
-		} else if (!p) {
+		if (!p) {
 			var old = getCachedMemberForm();
 			if (old && old.u.toLowerCase() === u.toLowerCase()) { p = old.p; }
 		}
@@ -325,149 +303,6 @@ function cacheMemberForm(name, pw) {
 function clearCachedMemberForm() {
 	try { removeStorageValue(memberFormCacheKey()); } catch (e) {}
 	try { removeStorageValue('memberForm_ERROR_SITE_ID'); } catch (e2) {}
-}
-
-function useHistoryVoucher(vc) {
-	vc = String(vc || "");
-	if (!vc) { return; }
-	window.__voucherTouched = true;
-	try { cancelAutoLogin(); } catch (e) {}
-	try { prefillVoucherBox(vc); } catch (e) {}
-	try { $("#voucherInput").val(vc); } catch (e) {}
-	try { closeHistoryView(); } catch (e) {}
-	try {
-		if (typeof STATE !== "undefined" && STATE !== "login") {
-			if (typeof setPortalState === "function") { setPortalState("login"); }
-		}
-	} catch (e) {}
-	try { if (typeof doLogin === "function") { doLogin(); } } catch (e) {}
-}
-
-function useHistoryMember(entry) {
-	var name = String((entry && entry.v) || "").trim();
-	if (!name) { return; }
-	window.__voucherTouched = true;
-	try { cancelAutoLogin(); } catch (e) {}
-	try { closeHistoryView(); } catch (e) {}
-
-	var onLoginView = (typeof STATE === "undefined" || STATE === "login");
-	if (!onLoginView) {
-		try {
-			if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(name); }
-			else { var ta = document.createElement('textarea'); ta.value = name; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch (e2) {} document.body.removeChild(ta); }
-		} catch (e) {}
-		try { $.toast({ title: 'Copied', content: "Member username copied to clipboard", type: 'success', delay: 2500 }); } catch (e) {}
-		return;
-	}
-	var pw = (entry && entry.pw) ? String(entry.pw) : "";
-	if (!pw) {
-		try {
-			var mc = getCachedMemberForm();
-			if (mc && mc.u && mc.p && String(mc.u).trim().toLowerCase() === name.toLowerCase()) { pw = String(mc.p); }
-		} catch (eMC) {}
-	}
-	try {
-		var body = document.getElementById('memberSectionBody');
-		if (body) { body.style.display = "block"; }
-		var head = document.getElementById('memberSectionBodyHead');
-		if (head) { head.setAttribute("aria-expanded", "true"); }
-		var mu = document.getElementById('memberUsername');
-		if (mu) { mu.value = name; }
-		var mp = document.getElementById('memberPassword');
-		if (mp) { mp.value = pw; }
-	} catch (e) {}
-	try { $.toast({ title: 'Member login', content: pw ? "Account filled — tap Login to continue" : "Username filled — enter your password", type: 'success', delay: 3000 }); } catch (e) {}
-	try {
-		var pwEl = document.getElementById('memberPassword');
-		var btn = document.querySelector('.memlogin');
-		if (!pw && pwEl && pwEl.focus) { pwEl.focus(); }
-		else if (btn && btn.focus) { btn.focus(); }
-	} catch (e) {}
-}
-
-function paintVoucherAutocomplete() {
-	try {
-		var dl = document.getElementById('voucherHistoryCodes');
-		if (!dl) { return; }
-		var h = [];
-		try { h = getVoucherHistory(); } catch (e) { h = []; }
-		var seen = {};
-		var frag = document.createDocumentFragment();
-		for (var i = 0; h && i < h.length; i++) {
-			var e = h[i];
-			if (!e || e.member || !e.v) { continue; }
-			var v = String(e.v);
-			var k = v.toLowerCase();
-			if (seen[k]) { continue; }
-			seen[k] = true;
-			var opt = document.createElement('option');
-			opt.value = v;
-			frag.appendChild(opt);
-		}
-		dl.textContent = "";
-		dl.appendChild(frag);
-	} catch (e) {}
-}
-
-function paintVoucherHistory() {
-	try { paintVoucherAutocomplete(); } catch (e) {}
-	var box = document.getElementById('vhistFull');
-	if (!box) { return; }
-	if (histBlocked()) { box.textContent = "Login history is unavailable on this network."; return; }
-	var h = getVoucherHistory();
-	box.innerHTML = "";
-	if (!h.length) { box.textContent = "No login history yet."; return; }
-	h.forEach(function (e) {
-		var r = document.createElement('button');
-		r.type = 'button';
-		r.className = 'vhist-row';
-		var left = document.createElement('span');
-		left.className = 'vhist-left';
-		var c = document.createElement('span');
-		c.className = 'vhist-code';
-		c.textContent = e.v;
-		left.appendChild(c);
-		if (e.member) {
-			var badge = document.createElement('span');
-			badge.className = 'vhist-badge';
-			badge.textContent = 'MEMBER';
-			left.appendChild(badge);
-		}
-		var sub = "";
-		try { sub = new Date(e.t).toLocaleDateString(); } catch (err) {}
-		if (e.m) { sub += (sub ? " · " : "") + e.m; }
-		if (e.member) { sub += ((sub ? " · " : "") + (e.pw ? "Member login · password saved" : "Member login")); }
-		if (sub) {
-			var s = document.createElement('span');
-			s.className = 'vhist-sub';
-			s.textContent = sub;
-			left.appendChild(s);
-		}
-		r.appendChild(left);
-		r.addEventListener('click', function () {
-			if (e.member) { useHistoryMember(e); }
-			else { useHistoryVoucher(e.v); }
-		});
-		box.appendChild(r);
-	});
-}
-
-function showHistoryView() {
-	try { window.__histOpener = document.activeElement; } catch (e) {}
-	try {
-		var rp = document.getElementById('rememberPwToggle');
-		if (rp) { rp.checked = rememberMemberPw(); }
-	} catch (e) {}
-	try { paintVoucherHistory(); } catch (e) {}
-	try { document.getElementById('view-history').style.display = "block"; } catch (e) {}
-	window.__histOpen = true;
-	try { document.getElementById('histBack').focus(); } catch (e) {}
-}
-
-function closeHistoryView() {
-	try { document.getElementById('view-history').style.display = "none"; } catch (e) {}
-	window.__histOpen = false;
-	try { if (window.__histOpener && document.contains(window.__histOpener)) { window.__histOpener.focus(); } window.__histOpener = null; } catch (e) {}
 }
 
 function vKey(vc, suffix) { return (vc ? scopedKey(vc + suffix) : null); }
@@ -486,7 +321,6 @@ function setPausedFlag() {
 }
 
 function removePausedFlag() {
-	try { removePauseCache(); } catch (ePC) {}
 	try { removeStorageValue('jfPausedPending'); } catch (e) {}
 	try { removeStorageValue('jfPausedCode'); } catch (e) {}
 	try { removeSessionValue("__jfPauseToast"); removeSessionValue("__jfPauseCode"); removeSessionValue("__jfPauseHold"); } catch (e) {}
@@ -565,45 +399,6 @@ function pauseIndexClockExpired(m) {
 	try { return !!(m && m.fromIndex && m.validUntil && (m.validUntil.getTime() + 12 * 3600 * 1000 <= Date.now())); } catch (e) { return false; }
 }
 
-function pauseCacheKey() { return scopedKey('jfPauseMarker'); }
-
-function savePauseCache(m) {
-	try {
-		if (!m || !m.raw) { return; }
-		var raw = String(m.raw).slice(0, 300);
-		if (!parsePauseMarker(raw)) { return; }
-		setStorageValue(pauseCacheKey(), JSON.stringify({ raw: raw, site: venueScopeSuffix(), at: Date.now() }));
-	} catch (e) {}
-}
-
-function getPauseCache() {
-	try {
-		// The early probe can save before site-id.txt has loaded, under the
-		// ERROR_SITE_ID scope. Accept that scope as a fallback (a cache saved
-		// for a different real venue is still rejected) so it survives the
-		// suffix changing once the site id arrives.
-		var cur = venueScopeSuffix();
-		var keys = [pauseCacheKey()];
-		if (cur !== "ERROR_SITE_ID") { keys.push('jfPauseMarker_ERROR_SITE_ID'); }
-		for (var i = 0; i < keys.length; i++) {
-			var t = getStorageValue(keys[i]);
-			if (!t) { continue; }
-			var o = null;
-			try { o = JSON.parse(t); } catch (eP) { continue; }
-			if (!o || !o.raw) { continue; }
-			if (String(o.site || "") !== cur && String(o.site || "") !== "ERROR_SITE_ID") { continue; }
-			var m = parsePauseMarker(String(o.raw));
-			if (m) { return m; }
-		}
-		return null;
-	} catch (e) { return null; }
-}
-
-function removePauseCache() {
-	try { removeStorageValue(pauseCacheKey()); } catch (e) {}
-	try { removeStorageValue('jfPauseMarker_ERROR_SITE_ID'); } catch (e) {}
-}
-
 function pauseCodeCandidates() {
 	var out = [];
 	function add(v) {
@@ -620,7 +415,6 @@ function pauseCodeCandidates() {
 	// Before site-id.txt loads, scoped reads miss the real venue's keys;
 	// also try the ERROR_SITE_ID scope stored values were written under.
 	try { add(getStorageValue('activeVoucher_ERROR_SITE_ID')); } catch (e) {}
-	try { var pc = getPauseCache(); if (pc) { add(pc.code); } } catch (e) {}
 	try {
 		var hist = getVoucherHistory();
 		for (var hi = 0; hist && hi < hist.length && hi < 5; hi++) {

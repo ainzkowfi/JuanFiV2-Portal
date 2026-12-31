@@ -135,7 +135,6 @@ function insertBtnActionNow() {
 	$("#saveVoucherButton").prop('disabled', true);
 	$("#cncl").prop('disabled', false);
 	$("#loaderDiv").attr("class", "spinner");try{$("#paidNote").text("Confirming purchase…");}catch(e){}
-	try { closeHistoryView(); } catch (e) {}
 	totalCoinReceived = 0;
 	$('#totalCoin').text("0");
 	$('#totalTime').html(secondsToDhms(0));
@@ -198,11 +197,6 @@ function callTopupAPI(retryCount, gen) {
 		if (!reuse) { try { reuse = String(voucher || "").trim(); } catch (e) {} }
 		if (!reuse) { try { reuse = String(getActiveVoucher() || "").trim(); } catch (e) {} }
 
-		try {
-			if (reuse && typeof trialNoExtend !== "undefined" && trialNoExtend && reuse.indexOf("T-") === 0) {
-				reuse = "";
-			}
-		} catch (e) {}
 		if (reuse) {
 			voucher = reuse;
 			try { window.__stashedVoucher = null; } catch (e) {}
@@ -297,7 +291,6 @@ function saveVoucherBtnActionNow() {
 	$("#saveVoucherButton").prop('disabled', true);
 	$("#cncl").prop('disabled', true);
 	$("#loaderDiv").attr("class", "spinner");try{$("#paidNote").text("Confirming purchase…");}catch(e){}
-	try { closeHistoryView(); } catch (e) {}
 	setActiveVoucher( voucher);
 	$('#voucherInput').val(voucher);
 
@@ -564,7 +557,6 @@ function clearCoinErr() {
 function notifyCoinSlotError(errorCode) {
 
 	var coinMsg = errorCodeMap[errorCode] || ('Request failed (' + errorCode + '), please try again');
-	try { __diag.lastErr = errorCode + ' - ' + coinMsg; } catch (e) {}
 	try {
 		$("#coinErr").text(coinMsg).show();
 
@@ -579,65 +571,4 @@ function notifyCoinSuccess(coin) {
 	if (coinToastOnce("coin-" + totalCoinReceived, { title: 'Coin inserted', content: coin + ' peso(s) was inserted', type: 'success', delay: 2000 })) {
 		coinBlip();
 	}
-}
-
-function notifyConvertFail(errorCode) {
-	var msg = errorCodeMap[errorCode] || "That code could not be added";
-	try { $("#coinErr").text(msg).show(); } catch (e) {}
-	try { $.toast({ title: "Code not added", content: msg, type: "error", delay: 5000 }); } catch (e) {}
-}
-
-function convertVoucherAction() {
-	try { if (typeof routerIsOffline === "function" && routerIsOffline()) { return; } } catch (eR) {}
-	if (typeof routerSiteGuard === "function") {
-		routerSiteGuard(function () { try { convertVoucherActionNow(); } catch (e) {} });
-		return;
-	}
-	convertVoucherActionNow();
-}
-
-function convertVoucherActionNow() {
-	var vc = "";
-	try { vc = String($("#convertVoucherCode").val() || "").trim(); } catch (e) {}
-	if (!vc) { notifyConvertFail("convertVoucher.empty"); return; }
-	if (!voucher) { notifyConvertFail("convertVoucher.nosession"); return; }
-	var btn = null;
-	try { btn = $("#convertBtn"); btn.prop("disabled", true); } catch (e) {}
-	$.ajax({
-		type: "POST",
-		url: vendoUrl("/convertVoucher"),
-		data: "voucher=" + encodeURIComponent(voucher) + "&convertVoucher=" + encodeURIComponent(vc),
-		dataType: "text",
-		timeout: VENDO_TIMEOUT
-	}).done(function (txt) {
-		try { if (btn) btn.prop("disabled", false); } catch (e) {}
-		var ok = false;
-		var errCode = "";
-		try {
-			var d = JSON.parse(String(txt || ""));
-			ok = (d && d.status === "true");
-			errCode = String((d && d.errorCode) || "");
-		} catch (e) {}
-		if (ok) {
-			clearCoinErr();
-			try { $("#convertVoucherCode").val(""); } catch (e) {}
-			try { $.toast({ title: "Code added", content: "That code's time is now on your session", type: "success", delay: 3500 }); } catch (e) {}
-		} else {
-
-			if (!errCode) {
-				notifyConvertFail("convertVoucher.unsupported");
-				return;
-			}
-			notifyConvertFail("convertVoucher.refused");
-		}
-	}).fail(function (xhr) {
-		try { if (btn) btn.prop("disabled", false); } catch (e) {}
-
-		var body = "";
-		try { body = String((xhr && xhr.responseText) || ""); } catch (e) {}
-		var missing = !xhr || xhr.status === 404 || xhr.status === 0 || !body.trim();
-		var failErrCode = "";
-		try { failErrCode = String((JSON.parse(body) || {}).errorCode || ""); } catch (e) {}
-		notifyConvertFail(missing ? "convertVoucher.unsupported" : "convertVoucher.refused");
-	});
 }

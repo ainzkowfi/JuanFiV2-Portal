@@ -366,8 +366,8 @@ function simulatorChecks() {
   eq("a stale pause marker keeps the scheduler expiry",
     staleMarker.contents, "VC111111#" + sim.formatRosTime(now + 20 * 60000));
 
-  // Same code paused on another AP's MAC: the marker is found in that file,
-  // the current MAC gets the normal record, and the old marker is removed.
+  // Same code paused on another AP: the per-code pause index is found, the
+  // current MAC gets the normal record, and the stale files are removed.
   const multiApResume = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
     fileExists: false,
@@ -389,13 +389,20 @@ function simulatorChecks() {
     JSON.stringify(multiApResume.removeFiles));
   const multiApRebuild = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
+    otherFiles: [{ name: "paused-VC111111.txt", contents: "VC111111#paused#1800" }],
+    nowMs: now
+  });
+  check("a marker in the per-code index rebuilds a deleted scheduler",
+    multiApRebuild.scheduler && multiApRebuild.scheduler.create, multiApRebuild.reason);
+  eq("the index rebuild keeps the frozen time left",
+    multiApRebuild.scheduler && multiApRebuild.scheduler.intervalMin, 30);
+  const otherMacPaused = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0, fileExists: false,
     otherFiles: [{ name: "112233445566.txt", contents: "VC111111#paused#1800" }],
     nowMs: now
   });
-  check("a marker on another MAC rebuilds a deleted scheduler",
-    multiApRebuild.scheduler && multiApRebuild.scheduler.create, multiApRebuild.reason);
-  eq("the other-MAC rebuild keeps the frozen time left",
-    multiApRebuild.scheduler && multiApRebuild.scheduler.intervalMin, 30);
+  eq("another MAC's pause marker is not scanned on a normal login",
+    otherMacPaused.contents, "VC111111#none");
   const otherCodeFile = sim.onLogin({
     user: "VC111111", limitUptimeMin: 60, usrTimeMin: 0,
     hasScheduler: true, schedulerIntervalMin: 60, schedulerStartedAtMs: now,
@@ -406,6 +413,15 @@ function simulatorChecks() {
   check("another code's file is never removed",
     !(otherCodeFile.removeFiles && otherCodeFile.removeFiles.length),
     JSON.stringify(otherCodeFile.removeFiles));
+  const normalLoginOther = sim.onLogin({
+    user: "VC111111", limitUptimeMin: 60, usrTimeMin: 30,
+    fileExists: false,
+    otherFiles: [{ name: "aabbccddeeff.txt", contents: "VC111111#" + sim.formatRosTime(now + 3000000) }],
+    nowMs: now
+  });
+  check("a normal login does not scan or remove another MAC's file",
+    !(normalLoginOther.removeFiles && normalLoginOther.removeFiles.length),
+    JSON.stringify(normalLoginOther.removeFiles));
 
   const pausedNone = sim.onLogin({
     user: "VC222222", limitUptimeMin: 60, usrTimeMin: 0,

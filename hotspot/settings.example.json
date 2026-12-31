@@ -18,8 +18,5 @@
   "footerSocialIcon": "facebook",
   "currency": "₱",
   "showMemberSection": true,
-  "showTrialLogin": false,
-  "trialNoExtend": true,
-  "macAsVoucherCode": false,
-  "showConvertVoucher": true
+  "macAsVoucherCode": false
 }

@@ -3,8 +3,8 @@ function validateSettings(obj) {
 	if (!obj || typeof obj !== "object" || Array.isArray(obj)) { return ["settings.json must be a JSON object"]; }
 	function wantBool(k) { if (k in obj && typeof obj[k] !== "boolean") { p.push(k + " must be true or false"); } }
 	function wantStr(k) { if (k in obj && typeof obj[k] !== "string") { p.push(k + " must be a string"); } }
-	wantBool("isMultiVendo"); wantBool("showMemberSection"); wantBool("showTrialLogin");
-	wantBool("trialNoExtend"); wantBool("macAsVoucherCode"); wantBool("showConvertVoucher");
+	wantBool("isMultiVendo"); wantBool("showMemberSection");
+	wantBool("macAsVoucherCode");
 	wantStr("brandHeaderHtml"); wantStr("footerSocialUrl"); wantStr("footerSocialLabel");
 	wantStr("footerSocialIcon"); wantStr("currency"); wantStr("vendorIpAddress");
 	if ("multiVendoOption" in obj && [0, 1, 2].indexOf(obj.multiVendoOption) === -1) {
@@ -120,6 +120,24 @@ function parseValidity(raw) {
 function parsedDate(ms) {
 	var d = new Date(ms);
 	return (d instanceof Date && isFinite(d.getTime())) ? d : null;
+}
+
+var EXPIRY_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Short expiry text for the narrow status meta row: at most two words.
+// Same day -> "10:45 PM"; another day -> "Dec 31"; past -> "Expired".
+function expiryShortText(t, now) {
+	var T = (t instanceof Date) ? t : new Date(t);
+	if (!isFinite(T.getTime())) { return "-"; }
+	var N = now ? ((now instanceof Date) ? now : new Date(now)) : new Date();
+	if (T.getTime() - N.getTime() <= 0) { return "Expired"; }
+	if (T.getFullYear() === N.getFullYear() && T.getMonth() === N.getMonth() && T.getDate() === N.getDate()) {
+		var h = T.getHours(), m = T.getMinutes();
+		var ap = (h < 12) ? "AM" : "PM";
+		var h12 = h % 12;
+		if (h12 === 0) { h12 = 12; }
+		return h12 + ":" + (m < 10 ? "0" : "") + m + " " + ap;
+	}
+	return EXPIRY_MONTHS[T.getMonth()] + " " + T.getDate();
 }
 
 function isRouterPortalHtml(html) {

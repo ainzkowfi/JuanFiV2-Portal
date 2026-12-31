@@ -65,7 +65,7 @@
     :local jfEligible true;
 
     :if (($jfDisabled = true) or ($jfDynamic = true)) do={ :set jfEligible false };
-    :if (($jfName = "default") or ([:pick $jfName 0 2] = "T-")) do={ :set jfEligible false };
+    :if ($jfName = "default") do={ :set jfEligible false };
 
     :if ([:len $jfComment] > 0) do={ :set jfEligible false };
 

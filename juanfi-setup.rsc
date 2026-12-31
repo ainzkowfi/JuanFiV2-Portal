@@ -4,9 +4,8 @@
 # This script does exactly these things, nothing else:
 #   - NTP client (RouterOS 6 and 7 syntax)
 #   - time zone Asia/Manila
-#   - hotspot profile login-by + trial
+#   - hotspot profile login-by
 #   - default user profile idle-timeout / keepalive-timeout / status-autorefresh
-#   - trial users the hotspot's own trial left behind
 #   - walled-garden / ip-binding / input rules so the vendo stays reachable
 #     while nobody is logged in (edit VENDO below for another address)
 #   - the site-id file the portal reads from data/site-id.txt
@@ -27,7 +26,7 @@
 :put "=== JuanFiV2 setup ===";
 :local fails 0;
 :do { /export file=jf-backup-before-setup } on-error={ :put "      backup: FAILED"; :set fails ($fails + 1); :log warning "setup: config backup not written" };
-:put "[1/7] Finding hotspot files...";
+:put "[1/6] Finding hotspot files...";
 
 # --- hotspot html directory: only needed so the site-id file lands where the
 # --- portal looks for it. Reads the profile, then probes the usual folders.
@@ -53,7 +52,7 @@
 } else={ :put "      OK" };
 
 # --- NTP + timezone ---
-:put "[2/7] Setting NTP and time zone...";
+:put "[2/6] Setting NTP and time zone...";
 :local rosV "";
 :do { :set rosV [:pick [/system resource get version] 0 1] } on-error={ :set rosV "" };
 :local ntpCmd "";
@@ -61,19 +60,17 @@
 :do { :local ntpFn [:parse $ntpCmd]; $ntpFn; :put "      NTP: OK" } on-error={ :put "      NTP: FAILED"; :set fails ($fails + 1); :log warning "setup: NTP not configurable" };
 :do { /system clock set time-zone-name=Asia/Manila; :put "      time zone: OK" } on-error={ :put "      time zone: FAILED"; :set fails ($fails + 1); :log warning "setup: timezone not set" };
 
-# --- hotspot profile: login-by + trial ---
-:put "[3/7] Setting hotspot profile...";
+# --- hotspot profile: login-by ---
+:put "[3/6] Setting hotspot profile...";
 :if ([:len [/ip hotspot profile find name=$PROF]] = 0) do={
   :put ("      FAILED: no hotspot profile named " . $PROF); :set fails ($fails + 1);
   :log warning ("setup: no hotspot profile named " . $PROF);
 } else={
-  :do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap,trial trial-user-profile=default; :put "      login methods: OK" } on-error={ :put "      login methods: FAILED"; :set fails ($fails + 1); :log warning "setup: login-by not set" };
-  # trial uptime is version-specific, so it is set separately
-  :do { /ip hotspot profile set [find name=$PROF] trial-uptime-limit=5m trial-uptime-reset=1d; :put "      trial time: OK" } on-error={ :put "      trial time: FAILED"; :set fails ($fails + 1); :log warning "setup: trial-uptime not set" };
+  :do { /ip hotspot profile set [find name=$PROF] login-by=http-chap,http-pap; :put "      login methods: OK" } on-error={ :put "      login methods: FAILED"; :set fails ($fails + 1); :log warning "setup: login-by not set" };
 };
 
 # --- default user profile: idle + keepalive + status autorefresh ---
-:put "[4/7] Setting default user profile...";
+:put "[4/6] Setting default user profile...";
 :if ([:len [/ip hotspot user profile find name="default"]] = 0) do={
   :put "      FAILED: no user profile named default"; :set fails ($fails + 1);
   :log warning "setup: no user profile named default";
@@ -89,26 +86,6 @@
 # stock value of 1 the second login is refused and the portal says the code is
 # in use -- which is the truth. Nothing here changes the value.
 
-# --- trial users left behind by the hotspot's own trial ---
-# login-by still contains trial, and RouterOS adds a "T-<mac>" user for every
-# device that uses it, then never removes it. The list therefore grows forever
-# and unused trial names crowd the real vouchers. Only a trial user with no live
-# session is removed here, so an active trial keeps running.
-:put "[5/7] Removing leftover trial users...";
-:local removed 0;
-:foreach jfTU in=[/ip hotspot user find] do={
-  :do {
-    :local jfTName [/ip hotspot user get $jfTU name];
-    :if ([:pick $jfTName 0 2] = "T-") do={
-      :if ([:len [/ip hotspot active find user=$jfTName]] = 0) do={
-        /ip hotspot user remove $jfTU;
-        :set removed ($removed + 1);
-      }
-    }
-  } on-error={ :put "      FAILED: a trial user was not removed"; :set fails ($fails + 1); :log warning "setup: a trial user was not removed" }
-};
-:put ("      done, removed: " . $removed);
-
 # --- the vendo must be reachable before anyone logs in ---
 # The rate list on the login page is read straight from the vendo by a phone
 # that is not logged in yet. A hotspot intercepts web requests from such a
@@ -119,7 +96,7 @@
 # JuanFi's own setup allowlists the vendo for this; the three rules below are
 # the same ones, kept here so they survive a fresh hotspot build. Run the
 # script once per vendo address in a multi-vendo site.
-:put ("[6/7] Allowing vendo " . $VENDO . "...");
+:put ("[5/6] Allowing vendo " . $VENDO . "...");
 :if ([:len [/ip hotspot walled-garden ip find dst-address=$VENDO]] = 0) do={
   :do { /ip hotspot walled-garden ip add action=accept dst-address=$VENDO comment="vendo"; :put "      walled-garden: added" } on-error={ :put "      walled-garden: FAILED"; :set fails ($fails + 1); :log warning "setup: vendo walled-garden not added" }
 } else={
@@ -147,7 +124,7 @@
 };
 
 # --- site id (written once, never overwritten) ---
-:put "[7/7] Writing site-id and scheduler (may take a few seconds)...";
+:put "[6/6] Writing site-id and scheduler (may take a few seconds)...";
 :local siteFile ($dataDir . "/site-id.txt");
 :local siteOld "";
 :do { :set siteOld [/file get [find name=$siteFile] contents] } on-error={ :set siteOld "" };
@@ -191,12 +168,6 @@
       :foreach c in={"flash/hotspot"; "hotspot"} do={
         :if (($hsDir = "") and ([/file find name=($c . "/portal.html")] != "")) do={ :set hsDir $c };
       };
-    };
-    :foreach p in=[/ip hotspot profile find] do={
-      :do {
-        :local d [/ip hotspot profile get $p html-directory];
-        :if (($hsDir = "") and ([/file find name=($d . "/portal.html")] != "")) do={ :set hsDir $d };
-      } on-error={};
     };
     :if ($hsDir = "") do={ :set hsDir "hotspot" };
     :local dataDir ($hsDir . "/data");

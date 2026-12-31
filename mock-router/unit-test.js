@@ -126,6 +126,17 @@ eqExpr("invalid hour is rejected", "parseValidity('25:00')", null);
 eqExpr("empty is null", "parseValidity('')", null);
 eqExpr("garbage is null", "parseValidity('not a date')", null);
 
+// expiryShortText: at most two words for the status Expiry row
+eqExpr("expiry today is a short clock time",
+  "(function(){var n=new Date(2026,11,30,12,0,0); var t=new Date(2026,11,30,22,45,0); return expiryShortText(t,n);})()", "10:45 PM");
+eqExpr("expiry at midnight is 12 AM",
+  "(function(){var n=new Date(2026,11,30,0,0,0); var t=new Date(2026,11,30,0,5,0); return expiryShortText(t,n);})()", "12:05 AM");
+eqExpr("expiry on another day shows the date",
+  "(function(){var n=new Date(2026,11,30,12,0,0); var t=new Date(2026,11,31,22,45,0); return expiryShortText(t,n);})()", "Dec 31");
+eqExpr("past expiry is Expired",
+  "(function(){var n=new Date(2026,11,30,12,0,0); var t=new Date(2026,11,30,11,59,0); return expiryShortText(t,n);})()", "Expired");
+eqExpr("invalid expiry is a dash", "expiryShortText('not a date', new Date())", "-");
+
 // isRouterPortalHtml
 checkExpr("login shell marker counts as the router portal",
   "isRouterPortalHtml('<html>IAMNOTLOGINSTRINGPLEASEDONTREMOVE</html>')");

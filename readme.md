@@ -25,7 +25,8 @@ This repo contains the HTML pages, scripts, and configuration files needed to re
 | `hotspot/assets/js/rates.js` | Rates table, cache and loader |
 | `hotspot/assets/js/core.js` | Portal logic (boot, session, coin flow, history) |
 | `hotspot/assets/` | Images, CSS, and static resources |
-| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by/trial, timeouts, trial-user cleanup, vendo reachability and site-id |
+| `juanfi-setup.rsc` | RouterOS script: config backup, NTP, timezone, login-by, timeouts, vendo reachability and site-id |
+| `haplite.rsc` | Full example router setup export (stable build, secrets and vouchers removed). Import with `/import haplite.rsc` on a new router after you upload `hotspot/` and edit the PPPoE placeholder |
 | `OnLogin.txt` / `OnLogout.txt` | Scripts to paste into the hotspot profile as on-login / on-logout |
 | `CleanUsers.rsc` | Manual, dry-run-by-default cleaner for hotspot users with no time left |
 | `mock-router/` | Local fake hotspot for testing the portal in a browser (never uploaded) |
@@ -93,7 +94,7 @@ The e2e suite drives a headless browser over the DevTools protocol using
 Node's built-in WebSocket (Node 22+), so there is nothing to `npm install`.
 It covers boot reveal vs rates paint, the rates cache, the single-reload
 wrong-code path, member typing not being hijacked by the voucher auto-login,
-button press feedback, the diagnostics sheet and the unified history view.
+button press feedback and the member login flow.
 
 ## Session files
 
@@ -116,9 +117,11 @@ purchase or extension), never from `limit-uptime`. `limit-uptime` is used only
 as a yes/no gate, so no expiry is ever built from the time left on the user, and
 deleting a record cannot restart a countdown or hand out free time.
 
-A missing file never shows as a dash either: the status page falls back to the
-router's remaining session time (and says `No expiry` for an unlimited
-session), persisting that answer for the next reload.
+The status page Expiry line shows the router expiry as a short clock time
+(`10:45 PM`) when it is today, or a short date (`Dec 31`) on another day. An
+unlimited session shows `No expiry`. A missing or unreadable file does not show
+as a dash while the session is live: the page falls back to the router's
+remaining session time, persisting that answer for the next reload.
 
 The hotspot serves every file in the html directory to any connected device,
 logged in or not, so `/data/<mac>.txt` is readable pre-login: a phone can fetch
@@ -126,7 +129,7 @@ a neighbour's record. There is no way to close that from the portal -- the
 portal itself has to read the file before the customer is online, and the file
 name has to be derivable from the phone's own MAC. What it exposes is therefore
 kept to what the customer already holds: with `macAsVoucherCode` the code *is*
-the MAC, and the expiry is the same number the status page shows them. A site
+the MAC, and the expiry is the same deadline the status page shows them. A site
 that hands out random codes should not rely on this folder staying secret;
 treat a code in `data/` as known to anyone on the Wi-Fi.
 
@@ -146,7 +149,7 @@ with `APPLY true` to remove the listed users. Each run is capped by
 
 A user is deleted only when all of these are true:
 
-- local, enabled, non-dynamic user; not `default` and not a `T-` trial user
+- local, enabled, non-dynamic user; not `default`
 - `limit-uptime` is greater than `0s`
 - used `uptime` is at least `limit-uptime` (no time left)
 - no active `/ip hotspot active` session
@@ -189,13 +192,15 @@ stored voucher code, so the paused screen shows on every access point even when
 the phone gets a new MAC on each AP. Any browser on that phone then opens the
 paused screen from that marker, even days later. RESUME logs in with the stored
 code and `OnLogin.txt` rebuilds the scheduler for the frozen seconds starting
-now, so the time spent paused is not lost. `OnLogin.txt` scans every data file
-for this code's marker, so a resume on another access point (new MAC) still
-works; it creates the new MAC's data file, points the scheduler cleanup event
+now, so the time spent paused is not lost. `OnLogin.txt` reads only the
+per-code index file (`paused-<code>.txt`) and this MAC's data file, so a resume
+on another access point (new MAC) still works without scanning the whole data
+folder; it creates the new MAC's data file, points the scheduler cleanup event
 at it, and removes the old MAC's record and the per-code index file after the
 new one is written. The old access point then no longer shows a stale paused
 screen. A marker from an older script that holds an absolute valid-until date
-still works: it counts down to that date and the scheduler is left in place.
+still works when it is in this MAC's file or the index file: it counts down to
+that date and the scheduler is left in place.
 EXTEND also works from a live session: the portal logs out, the logout pauses
 the code, and the next login adds the extension sale time to the frozen time
 left. The new expiry is the time left before the extension plus the bought
@@ -207,10 +212,9 @@ changed in another tab, browser or access point, the page reloads into the
 current view. A failed RESUME now shows the login error (for example "In use")
 instead of hiding it behind the paused screen.
 
-The portal also checks the router every few seconds with `/ping.txt` (a tiny marker file) and falls back to fetching its own `/portal.html` when the marker is missing. It checks that the answer is this portal, not a random page.
-If the phone is on another Wi-Fi, a cached portal page shows a "Not connected
-to the hotspot Wi-Fi" banner and disables all of its buttons and inputs. It
-unlocks by itself when the router answers again.
+Each action checks `/data/site-id.txt` first. If the router does not answer
+with this site's id, the portal shows a "Not connected" message and the action
+does not run. The portal also checks the state once when the page wakes up.
 
 Member logins are kept apart from vouchers. The member form records the account
 name it submitted, so the status page does not adopt it as the phone's voucher:
@@ -218,25 +222,17 @@ the voucher box and the stored active voucher only ever hold codes the vendo
 generated, and a member who logs out does not come back to their username
 sitting in the voucher field.
 
-Login history is one list for both: successful member logins are recorded as
-tagged entries (with a MEMBER badge) and tapping one fills the member form
-instead of the voucher box. Tapping a voucher code in the history fills the
-voucher box and submits it to log in. The last successful member login
-(username and password) is cached in the browser's local storage for 90 days
-so the member form prefills on the login page, including after a pause or
-closing the tab; the open tab also keeps it in `sessionStorage` for the pause
-handoff. Ticking **Remember member passwords** in the history view additionally
-saves passwords in the device login history, under the same 90-day prune as
-voucher codes (off by default; turning it off scrubs the saved history
-passwords).
+Login history is kept in the background only (no history screen): voucher
+codes and member logins are stored per site id, pruned after 90 days, and used
+for resume checks. History entries never store a member password. The last
+successful member login (username and password) is cached in the browser's
+local storage for 90 days so the member form prefills on the login page,
+including after a pause or closing the tab; the open tab also keeps it in
+`sessionStorage` for the pause handoff.
 
 Wi-Fi rates are cached (stale-while-revalidate): every load still asks the
 vendo, but the cached table paints instantly, and the screen only repaints
 when the fetched rates actually changed.
-
-Support diagnostics: tap the footer version/copyright three times to see
-boot timings, the last rates result, site-id scope, session facts and the last
-error, with a COPY button.
 
 ## The vendo and the login page
 
