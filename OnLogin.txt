@@ -34,11 +34,12 @@
 # Create the data folder and the target file when they are missing.
 :local jfMakeFile do={
   :local jfTarget $1;
-  :if ([/file find name=($HSFilePath . "/data")]="") do={
-    :do { /file print file=($HSFilePath . "/data/.keep") where name="dummyfile" } on-error={};
+  :local jfBase $2;
+  :if ([/file find name=($jfBase . "/data")]="") do={
+    :do { /file print file=($jfBase . "/data/.keep") where name="dummyfile" } on-error={};
     :local jfW 15;
-    :while (($jfW>0) and ([/file find name=($HSFilePath . "/data/.keep")]="")) do={ :set jfW ($jfW-1); :delay 200ms };
-    :do { /file remove ($HSFilePath . "/data/.keep") } on-error={};
+    :while (($jfW>0) and ([/file find name=($jfBase . "/data/.keep")]="")) do={ :set jfW ($jfW-1); :delay 200ms };
+    :do { /file remove ($jfBase . "/data/.keep") } on-error={};
   };
   :if ([:len [/file find name=$jfTarget]]=0) do={
     :do { /file print file=$jfTarget where name="dummyfile" } on-error={};
@@ -123,7 +124,7 @@
   :set iUserReg [/system scheduler find name=$user];
   :if ($iUserReg!="") do={
     :local iValidUntil [/system scheduler get $iUserReg next-run];
-    $jfMakeFile $jfFile;
+    $jfMakeFile $jfFile $HSFilePath;
     :local jfNew ($user . "#" . $iValidUntil);
     :if ($jfFileTxt != $jfNew) do={
       :do { /file set "$jfFile" contents=$jfNew } on-error={ :log warning ("On-Login(" . $user . "): session file write failed") };
@@ -137,7 +138,7 @@
 :if ($jfLogin != "ok") do={
   :if ($jfPaused) do={
     :set jfOwn true;
-    $jfMakeFile $jfFile;
+    $jfMakeFile $jfFile $HSFilePath;
     :if (([:len $jfPausedUntil]>0) and ([:len $jfPausedUntil]<=8) and ([:find "0123456789" [:pick $jfPausedUntil 0 1]]>=0)) do={
       :do { :set jfPausedSecs [:tonum $jfPausedUntil] } on-error={ :set jfPausedSecs -1 };
     };
@@ -221,7 +222,7 @@
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]!="")) do={
   :if (!$jfOwn) do={
-    $jfMakeFile $jfFile;
+    $jfMakeFile $jfFile $HSFilePath;
     :do { /file set "$jfFile" contents=("$user#" . [/system scheduler get $user next-run]) } on-error={ :log warning ("On-Login(" . $user . "): session file rebuild failed") };
     :if ([:len [/file find name=$jfFile]]>0) do={ :log debug ("On-Login(" . $user . "): rebuilt session file [" . $jfFile . "]") };
   }
@@ -255,7 +256,7 @@
 }
 
 :if (($jfLogin != "ok") and ([/system scheduler find name=$user]="") and (!$jfOwn)) do={
-  $jfMakeFile $jfFile;
+  $jfMakeFile $jfFile $HSFilePath;
   :if ($jfFileTxt != ($user . "#none")) do={
     /file set "$jfFile" contents=($user . "#none");
   };

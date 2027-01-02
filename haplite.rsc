@@ -113,18 +113,20 @@ set [ find default=yes ] address-pool=HOTSPOT keepalive-timeout=30s \
     \
   :local jfTarget \$1;\
     \
-  :if ([/file find name=(\$HSFilePath . \"/data\")]=\"\") do={\
+  :local jfBase \$2;\
     \
-    :do { /file print file=(\$HSFilePath . \"/data/.keep\") wher\
+  :if ([/file find name=(\$jfBase . \"/data\")]=\"\") do={\
+    \
+    :do { /file print file=(\$jfBase . \"/data/.keep\") wher\
     e name=\"dummyfile\" } on-error={};\
     \
     :local jfW 15;\
     \
-    :while ((\$jfW>0) and ([/file find name=(\$HSFilePath . \"/d\
+    :while ((\$jfW>0) and ([/file find name=(\$jfBase . \"/d\
     ata/.keep\")]=\"\")) do={ :set jfW (\$jfW-1); :delay 200ms }\
     ;\
     \
-    :do { /file remove (\$HSFilePath . \"/data/.keep\") } on-err\
+    :do { /file remove (\$jfBase . \"/data/.keep\") } on-err\
     or={};\
     \
   };\
@@ -291,7 +293,7 @@ set [ find default=yes ] address-pool=HOTSPOT keepalive-timeout=30s \
     :local iValidUntil [/system scheduler get \$iUserReg next-ru\
     n];\
     \
-    \$jfMakeFile \$jfFile;\
+    \$jfMakeFile \$jfFile \$HSFilePath;\
     \
     :local jfNew (\$user . \"#\" . \$iValidUntil);\
     \
@@ -323,7 +325,7 @@ set [ find default=yes ] address-pool=HOTSPOT keepalive-timeout=30s \
     \
     :set jfOwn true;\
     \
-    \$jfMakeFile \$jfFile;\
+    \$jfMakeFile \$jfFile \$HSFilePath;\
     \
     :if (([:len \$jfPausedUntil]>0) and ([:len \$jfPausedUntil]<\
     =8) and ([:find \"0123456789\" [:pick \$jfPausedUntil 0 1]]>\
@@ -542,7 +544,7 @@ set [ find default=yes ] address-pool=HOTSPOT keepalive-timeout=30s \
     \
   :if (!\$jfOwn) do={\
     \
-    \$jfMakeFile \$jfFile;\
+    \$jfMakeFile \$jfFile \$HSFilePath;\
     \
     :do { /file set \"\$jfFile\" contents=(\"\$user#\" . [/syste\
     m scheduler get \$user next-run]) } on-error={ :log warning \
@@ -626,7 +628,7 @@ set [ find default=yes ] address-pool=HOTSPOT keepalive-timeout=30s \
 :if ((\$jfLogin != \"ok\") and ([/system scheduler find name=\$u\
     ser]=\"\") and (!\$jfOwn)) do={\
     \
-  \$jfMakeFile \$jfFile;\
+  \$jfMakeFile \$jfFile \$HSFilePath;\
     \
   :if (\$jfFileTxt != (\$user . \"#none\")) do={\
     \

@@ -370,6 +370,9 @@ function autoLoginAfterUseVoucher() {
 		try { setSessionValue("__jfPurchaseLogin", "1"); } catch (e) {}
 		try { setSessionValue("__jfPurchaseCode", String(voucher || "").trim()); } catch (e) {}
 		try { removeSessionValue("__jfPurchaseRetry"); } catch (e) {}
+		// The coin purchase is an explicit user action: let the auto login run
+		// even though the voucher box was touched by the INSERT COIN tap.
+		try { window.__voucherTouched = false; } catch (e) {}
 	} else {
 		try { removeSessionValue("__jfPurchaseLogin"); } catch (e) {}
 		try { removeSessionValue("__jfPurchaseRetry"); } catch (e) {}
