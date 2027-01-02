@@ -9,6 +9,7 @@ var errorCodeMap = {
 	'coin.slot.notavailable': 'Coin slot is not available as of the moment, Please try again later',
 	'no.internet.detected': 'No internet connection as of the moment, Please try again later',
 	'invalid.voucher': 'Invalid voucher code',
+	'rate.limited': 'Too many requests. Please wait a moment and try again.',
 	'invalid.request': 'Invalid request, please try again'
 };
 

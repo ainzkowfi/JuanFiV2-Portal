@@ -173,7 +173,10 @@ function probePauseState() {
 	// Retry the MAC file a few times right after a pause or logout, then
 	// check the shared code index once. Retrying both on every round made
 	// the small router serve too many requests and slowed the portal.
-	var left = pauseProbeRetryWanted() ? 2 : 0;
+	var retrying = pauseProbeRetryWanted();
+	var left = retrying ? 2 : 0;
+	var pausedFlag = false;
+	try { pausedFlag = (getPausedFlag() == "1"); } catch (ePF) {}
 	function checkMac() {
 		var p = $.Deferred();
 		$.ajax({ type: "GET", url: "/data/" + macNoColon() + ".txt?query=" + new Date().getTime(), timeout: ROUTER_TIMEOUT, dataType: "text" })
@@ -190,6 +193,17 @@ function probePauseState() {
 			});
 		return p.promise();
 	}
+	function useIndexThenMac(rem) {
+		probeCodePauseMarker().done(function (cm) {
+			if (cm) { try { cm.fromIndex = true; } catch (eFI) {} d.resolve({ marker: cm, record: true }); return; }
+			checkMac().done(function (r) {
+				if (r.marker) { d.resolve({ marker: r.marker, record: true }); return; }
+				if (rem > 0) { setTimeout(function () { useIndexThenMac(rem - 1); }, 300); return; }
+				if (r.unknown) { d.resolve({ marker: null, record: true, unknown: true }); return; }
+				d.resolve({ marker: null, record: !!r.record });
+			});
+		});
+	}
 	function once(rem) {
 		checkMac().done(function (r) {
 			if (r.marker) { d.resolve({ marker: r.marker, record: true }); return; }
@@ -201,7 +215,13 @@ function probePauseState() {
 			});
 		});
 	}
-	once(left);
+	if (retrying || pausedFlag) {
+		// The per-code index is authoritative while paused; the MAC file can be
+		// a stale cache. Fall back to the MAC probe.
+		useIndexThenMac(left);
+	} else {
+		once(left);
+	}
 	return d.promise();
 }
 

@@ -207,7 +207,7 @@ function callTopupAPI(retryCount, gen) {
 	currentTopUpXhr = $.ajax({
 		type: "POST",
 		url: vendoUrl("/topUp"),
-		timeout: VENDO_TIMEOUT,
+		timeout: 8000,
 		data: { voucher: voucher, mac: mac, extendTime: (isExtend ? "1" : "0") },
 		complete: function(){ currentTopUpXhr = null; },
 		success: function (data) {
@@ -288,6 +288,7 @@ function saveVoucherBtnActionNow() {
 	paintCoinStage();
 
 	var paidCoins = totalCoinReceived;
+	var useGen = topUpGen;
 	$("#saveVoucherButton").prop('disabled', true);
 	$("#cncl").prop('disabled', true);
 	$("#loaderDiv").attr("class", "spinner");try{$("#paidNote").text("Confirming purchase…");}catch(e){}
@@ -300,61 +301,77 @@ function saveVoucherBtnActionNow() {
 
 	if (currentCheckCoinXhr) { try { currentCheckCoinXhr.abort(); } catch (e) {} currentCheckCoinXhr = null; }
 	if (currentUseVoucherXhr) { try { currentUseVoucherXhr.abort(); } catch(e){} }
-	currentUseVoucherXhr = $.ajax({
-		type: "POST",
-		url: vendoUrl("/useVoucher"),
 
-		timeout: 10000,
-		data: { voucher: voucher },
-		complete: function(){ currentUseVoucherXhr = null; },
-		success: function (data) {
-			window.__useVoucherBusy = false;
-			window.__cancelVoucher = null;
-			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
-		if (data.status == "true") {
+	function restoreAfterFailure() {
+		window.__useVoucherBusy = false;
+		$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
+		$("#saveVoucherButton").prop('disabled', false);
+		$("#cncl").prop('disabled', false);
+		totalCoinReceived = paidCoins;
+		insertingCoin = paidCoins > 0;
+	}
 
-			totalCoinReceived = 0;
-			insertingCoin = false;
-			try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {}
-			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); sfxVibrate([60, 40, 60]); } catch (e) { }
-			$.toast({ title: 'Success', content: 'Thank you for the purchase!, will do auto login shortly', type: 'success', delay: 3000 });
-			autoLoginAfterUseVoucher();
-		} else if (data.errorCode == "coinslot.busy" && paidCoins > 0) {
-
-			totalCoinReceived = 0;
-			insertingCoin = false;
-			if (data.validity) { try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {} }
-			try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); sfxVibrate([60, 40, 60]); } catch (e) { }
-			$.toast({ title: 'Success', content: 'Thank you for the purchase!, will do auto login shortly', type: 'success', delay: 3000 });
-			autoLoginAfterUseVoucher();
-		} else {
-			notifyCoinSlotError(data.errorCode);
-
-			window.__useVoucherBusy = false;
-			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
-			$("#saveVoucherButton").prop('disabled', false);
-			$("#cncl").prop('disabled', false);
-
-			totalCoinReceived = paidCoins;
-			insertingCoin = paidCoins > 0;
-			if (paidCoins > 0) {
-				$.toast({ title: 'Not credited', content: 'Your coins are still in the slot - tap DONE to try again', type: 'warning', delay: 6000 });
+	// The firmware saves the paid coins before it calls the router and credits
+	// only once, so a retry after a timeout is safe.
+	function sendUseVoucher(retry) {
+		if (useGen !== topUpGen) { window.__useVoucherBusy = false; return; }
+		currentUseVoucherXhr = $.ajax({
+			type: "POST",
+			url: vendoUrl("/useVoucher"),
+			timeout: 25000,
+			data: { voucher: voucher },
+			complete: function(){ currentUseVoucherXhr = null; },
+			success: function (data) {
+				if (useGen !== topUpGen) { window.__useVoucherBusy = false; return; }
+				if (data.status == "true") {
+					if (data.voucher) { voucher = String(data.voucher); setActiveVoucher(voucher); $('#voucherInput').val(voucher); }
+					window.__useVoucherBusy = false;
+					window.__cancelVoucher = null;
+					$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
+					totalCoinReceived = 0;
+					insertingCoin = false;
+					try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {}
+					try { sfxPlayFile("success", snd("assets/sounds/success.mp3"), false, null); sfxVibrate([60, 40, 60]); } catch (e) { }
+					$.toast({ title: 'Success', content: 'Thank you for the purchase!, will do auto login shortly', type: 'success', delay: 3000 });
+					autoLoginAfterUseVoucher();
+					return;
+				}
+				// Not credited: keep the paid count so DONE can be tapped again.
+				window.__useVoucherBusy = false;
+				window.__cancelVoucher = null;
+				$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
+				$("#saveVoucherButton").prop('disabled', false);
+				$("#cncl").prop('disabled', false);
+				if (data.validity) { try { if (getVouchValue(voucher, "tempValidity") !== data.validity) { setVouchValue(voucher, "tempValidity", data.validity); } } catch (e) {} }
+				notifyCoinSlotError(data.errorCode);
+				totalCoinReceived = paidCoins;
+				insertingCoin = paidCoins > 0;
+				if (paidCoins > 0) {
+					$.toast({ title: 'Not credited yet', content: 'Your coins are saved in the vendo. Tap DONE to confirm again.', type: 'warning', delay: 6000 });
+				}
+			},
+			error: function (jqXHR, status, err) {
+				if (status === "abort") { window.__useVoucherBusy = false; return; }
+				if (useGen !== topUpGen) { window.__useVoucherBusy = false; return; }
+				if (retry < 2) {
+					// Slow router: the vendo may still be crediting. Retry the same
+					// request; it is idempotent on the firmware side.
+					try { $("#paidNote").text("Still confirming with the vendo…"); } catch (e) {}
+					setTimeout(function () { sendUseVoucher(retry + 1); }, 1500);
+					return;
+				}
+				restoreAfterFailure();
+				if (status === "timeout") {
+					$.toast({ title: 'Still confirming', content: 'The vendo is still saving your coins. Tap DONE to check again.', type: 'warning', delay: 6000 });
+				} else if (paidCoins > 0) {
+					$.toast({ title: 'Warning', content: 'Connect/Login failed, however coin has been process, please manually connect using this voucher: ' + voucher, type: 'info', delay: 8000 });
+				} else {
+					$.toast({ title: 'Error', content: 'ESP unreachable. Check that the vendo is powered on and WiFi connected', type: 'error', delay: 5000 });
+				}
 			}
-		}
-		}, error: function (jqXHR, status, err) {
-			if (status === "abort") { window.__useVoucherBusy = false; return; }
-			insertingCoin = false;
-			window.__useVoucherBusy = false;
-			$("#loaderDiv").attr("class", "spinner hidden");try{$("#paidNote").text("");}catch(e){}
-			$("#saveVoucherButton").prop('disabled', false);
-			$("#cncl").prop('disabled', false);
-			if (status === "timeout") {
-				$.toast({ title: 'Error', content: 'ESP unreachable. Check that the vendo is powered on and WiFi connected', type: 'error', delay: 5000 });
-			} else if (paidCoins > 0) {
-				$.toast({ title: 'Warning', content: 'Connect/Login failed, however coin has been process, please manually connect using this voucher: ' + voucher, type: 'info', delay: 8000 });
-			}
-		}
-	});
+		});
+	}
+	sendUseVoucher(0);
 }
 
 function autoLoginAfterUseVoucher() {
@@ -467,13 +484,11 @@ function checkCoin() {
 					$("#progressLabel").text(dispRemain + "s");
 				}
 			} else if (data.errorCode == "coinslot.busy") {
+				// Another session owns the slot now. Do not report success: these
+				// coins are not confirmed for this voucher.
 				closeCoinModal();
-				if (totalCoinReceived == 0) {
-
-				} else {
-					$.toast({ title: 'Success', content: 'Coin slot cancelled!, but was able to succesfully process the coin ' + totalCoinReceived + ", will do auto login shortly", type: 'info', delay: 5000 });
-					setTimeout(autoLoginAfterCoin, 3000);
-				}
+				totalCoinReceived = 0;
+				notifyCoinSlotError('coinslot.busy');
 			} else if (data.errorCode == "coin.is.reading") {
 
 				coinToastOnce("reading", { title: 'Verifying coin', content: 'Verifying coin, please wait..', type: 'info', delay: 2500 });
